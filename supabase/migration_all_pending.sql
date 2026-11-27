@@ -111,18 +111,26 @@ ON CONFLICT (code) DO NOTHING;
 -- BAGIAN 3: PERLUASAN COA & FONDASI AKUNTANSI (JURNAL, PERIODE, AUDIT TRAIL)
 -- ==============================================================================
 INSERT INTO public.coa (id, code, name, category, sub_category, normal_balance, level, parent_code, balance, is_active) VALUES
+('1101', '1101', 'Kas Kecil / Kas Operasional', 'Asset', 'Kas & Bank', 'Debit', 3, '1100', 0, true),
+('1102', '1102', 'Bank Operasional Utama', 'Asset', 'Kas & Bank', 'Debit', 3, '1100', 0, true),
+('1120', '1120', 'Piutang Usaha (Accounts Receivable)', 'Asset', 'Piutang', 'Debit', 3, '1100', 0, true),
 ('1130', '1130', 'Persediaan Barang Dagang', 'Asset', 'Persediaan', 'Debit', 3, '1100', 0, true),
+('1201', '1201', 'Aset Tetap Peralatan & Server', 'Asset', 'Aset Tetap', 'Debit', 3, '1200', 0, true),
 ('1601', '1601', 'PPN Masukan (Pajak Masukan)', 'Asset', 'Pajak Dibayar di Muka', 'Debit', 3, '1100', 0, true),
+('2101', '2101', 'Utang Usaha (Accounts Payable)', 'Liability', 'Utang Usaha', 'Credit', 3, '2100', 0, true),
+('2113', '2113', 'Utang Pajak PPh 23', 'Liability', 'Utang Pajak', 'Credit', 3, '2100', 0, true),
 ('2115', '2115', 'PPN Keluaran (Pajak Keluaran)', 'Liability', 'Utang Pajak', 'Credit', 3, '2100', 0, true),
 ('3201', '3201', 'Laba Ditahan (Retained Earnings)', 'Equity', 'Laba Ditahan', 'Credit', 3, '3100', 0, true),
 ('3901', '3901', 'Ikhtisar Laba Rugi (Income Summary)', 'Equity', 'Ikhtisar Penutup', 'Credit', 3, '3100', 0, true),
+('4101', '4101', 'Pendapatan Penjualan / Jasa', 'Revenue', 'Pendapatan Usaha', 'Credit', 3, '4000', 0, true),
 ('4-40201', '4-40201', 'Diskon & Retur Penjualan', 'Revenue', 'Pengurang Pendapatan', 'Debit', 3, '4000', 0, true),
+('6105', '6105', 'Beban Pembelian & Pengadaan Operasional', 'Expense', 'Beban Operasional', 'Debit', 3, '6100', 0, true),
 ('7101', '7101', 'Pendapatan Lain-lain', 'Other Revenue', 'Pendapatan di Luar Usaha', 'Credit', 3, '7100', 0, true),
 ('7102', '7102', 'Pendapatan Bunga Bank & Jasa Giro', 'Other Revenue', 'Pendapatan di Luar Usaha', 'Credit', 3, '7100', 0, true),
 ('8101', '8101', 'Beban Administrasi Bank', 'Other Expense', 'Beban di Luar Usaha', 'Debit', 3, '8100', 0, true),
 ('8102', '8102', 'Beban Bunga & Keuangan', 'Other Expense', 'Beban Keuangan', 'Debit', 3, '8100', 0, true),
 ('8103', '8103', 'Beban Lain-lain', 'Other Expense', 'Beban di Luar Usaha', 'Debit', 3, '8100', 0, true)
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS public.accounting_periods (
     id TEXT PRIMARY KEY,
@@ -784,3 +792,4 @@ BEGIN
     RETURN jsonb_build_object('success', true, 'id', v_id, 'total_debit', v_total_debit, 'total_credit', v_total_credit);
 END;
 $$;
+
