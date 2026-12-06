@@ -53,7 +53,7 @@ export const INITIAL_ASSET_CATEGORIES = [
     id: 'cat-komputer',
     code: 'KOMP',
     name: 'Komputer & Peralatan IT',
-    assetAccountCode: '1205',
+    assetAccountCode: '1-1501',
     accumDeprecAccountCode: '1281',
     deprecExpenseAccountCode: '6201',
     defaultDeprecMethod: 'Garis Lurus',

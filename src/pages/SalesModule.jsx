@@ -39,7 +39,7 @@ export default function SalesModule({
     subtotal: 0,
     discount: 0,
     ppnRate: 11,
-    salesAccountCode: '4101'
+    salesAccountCode: '4-1001'
   });
 
   const [custForm, setCustForm] = useState({
@@ -55,7 +55,7 @@ export default function SalesModule({
   const [payForm, setPayForm] = useState({
     paymentDate: today,
     amount: 0,
-    cashAccountCode: '1102',
+    cashAccountCode: '1-1002',
     referenceNo: ''
   });
 
@@ -71,7 +71,7 @@ export default function SalesModule({
   const invTotal = invDpp + invPpn;
 
   const cashBankAccounts = useMemo(
-    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code.startsWith('110')),
+    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code === '1-1001' || c.code === '1-1002' || c.code.startsWith('110')),
     [coaList]
   );
 

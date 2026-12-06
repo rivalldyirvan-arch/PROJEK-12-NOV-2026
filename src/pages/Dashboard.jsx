@@ -76,9 +76,9 @@ export default function Dashboard({
   const draftJournalCount = journalEntries.filter(j => j.status === 'Draft').length;
   const pendingApprovalCount = journalEntries.filter(j => j.status === 'Menunggu Persetujuan').length;
 
-  // 1. Hitung Kas & Bank (COA subCategory 'Kas & Bank')
+  // 1. Hitung Kas & Bank
   const totalKasBank = coaList
-    .filter(a => a.subCategory === 'Kas & Bank')
+    .filter(a => a.subCategory === 'Kas & Bank' || a.code === '1-1001' || a.code === '1-1002' || (a.category === 'Asset' && (a.name.toLowerCase() === 'kas' || a.name.toLowerCase() === 'bank')))
     .reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
 
   // 2. Hitung Hutang Usaha & Pajak (COA kategori Liability)
@@ -172,20 +172,18 @@ export default function Dashboard({
 
   // Akun Kas & Bank dari COA
   const kasAccounts = useMemo(() => {
-    const list = coaList.filter(a => a.subCategory === 'Kas & Bank' && a.name.toLowerCase().includes('kas'));
+    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1001' || a.name.toLowerCase().includes('kas')));
     if (list.length > 0) return list;
     return [
-      { id: '1101', code: '1101', name: 'Kas Kecil (Petty Cash)', balance: 15000000 },
-      { id: '1104', code: '1104', name: 'Kas Besar (Main Cash)', balance: 45000000 }
+      { id: '1-1001', code: '1-1001', name: 'Kas', balance: 0 }
     ];
   }, [coaList]);
 
   const bankAccounts = useMemo(() => {
-    const list = coaList.filter(a => a.subCategory === 'Kas & Bank' && !a.name.toLowerCase().includes('kas'));
+    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1002' || a.name.toLowerCase().includes('bank')));
     if (list.length > 0) return list;
     return [
-      { id: '1102', code: '1102', name: 'Bank BCA Operasional', balance: 350000000 },
-      { id: '1103', code: '1103', name: 'Bank Mandiri Payroll & Tax', balance: 185000000 }
+      { id: '1-1002', code: '1-1002', name: 'Bank', balance: 0 }
     ];
   }, [coaList]);
 

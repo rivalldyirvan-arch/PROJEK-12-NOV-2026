@@ -1,6 +1,6 @@
 import { getSupabase } from './supabase';
 import { INITIAL_USERS, INITIAL_ROLES } from './initialUsers';
-import { INITIAL_PRODUCTS } from './initialData';
+import { INITIAL_COA, INITIAL_PRODUCTS } from './initialData';
 import { INITIAL_ASSET_CATEGORIES, calculateCommercialDepreciationSchedule, calculateTaxDepreciationSchedule } from './assetCalculator';
 import {
   DEFAULT_COA_MAPPINGS,
@@ -118,7 +118,13 @@ export async function fetchCOA() {
     }
   }
 
-  return getLocal(STORAGE_KEYS.COA, []);
+  const localCoa = getLocal(STORAGE_KEYS.COA, []);
+  const hasLegacyCoa = Array.isArray(localCoa) && localCoa.some(c => c.code === '1101' || c.code === '2101') && !localCoa.some(c => c.code === '1-1001');
+  if (!localCoa || localCoa.length === 0 || hasLegacyCoa) {
+    setLocal(STORAGE_KEYS.COA, INITIAL_COA);
+    return INITIAL_COA;
+  }
+  return localCoa;
 }
 
 export async function saveCOAAccount(account) {
@@ -1011,13 +1017,13 @@ export async function executePurchasePayment({
         const pph = Number(pr.pphAmount) || 0;
         const grossPayable = dpp + ppn;
         const netPayable = Number(pr.totalPayable) || (grossPayable - pph);
-        const pphCoa = pr.pphCoaAccount || (pr.pphType === 'PPh 23' ? '2113' : (pr.pphType === 'PPh 4(2)' ? '2114' : (pr.pphType === 'PPh 21' ? '2111' : (pr.pphType === 'PPh 22' ? '2112' : '2116'))));
+        const pphCoa = pr.pphCoaAccount || (pr.pphType === 'PPh 23' ? '2-1011' : (pr.pphType === 'PPh 21' ? '2-1010' : '2-1006'));
         const pphName = pr.pphType || 'PPh Withholding';
 
         const lines = [
           {
-            accountCode: pr.coaCreditAccount || '2101',
-            accountName: 'Hutang Usaha (AP)',
+            accountCode: pr.coaCreditAccount || '2-1001',
+            accountName: 'Hutang Usaha (Vendor)',
             description: `Pelunasan Hutang Usaha atas ${pr.requestNumber} (${pr.vendorName})`,
             debit: grossPayable,
             credit: 0
@@ -1035,8 +1041,8 @@ export async function executePurchasePayment({
         }
 
         lines.push({
-          accountCode: accountCode || (paymentMethod === 'Kas' ? '1101' : '1102'),
-          accountName: accountName || (paymentMethod === 'Kas' ? 'Kas Kantor' : 'Bank BCA Operasional'),
+          accountCode: accountCode || (paymentMethod === 'Kas' ? '1-1001' : '1-1002'),
+          accountName: accountName || (paymentMethod === 'Kas' ? 'Kas' : 'Bank'),
           description: `Pembayaran Net via ${paymentMethod} kepada ${pr.vendorName}`,
           debit: 0,
           credit: netPayable
@@ -1484,7 +1490,8 @@ export async function fetchCoaMappings() {
     }
   }
   const local = getLocal(STORAGE_KEYS.COA_MAPPINGS, null);
-  if (!local || local.length === 0) {
+  const hasLegacyMappings = Array.isArray(local) && local.some(m => m.accountCode === '2101' || m.accountCode === '1101') && !local.some(m => m.accountCode === '2-1001');
+  if (!local || local.length === 0 || hasLegacyMappings) {
     setLocal(STORAGE_KEYS.COA_MAPPINGS, DEFAULT_COA_MAPPINGS);
     return DEFAULT_COA_MAPPINGS;
   }
@@ -2647,13 +2654,13 @@ export async function fetchProducts() {
           imageUrl: item.image_url || '',
           isPurchased: item.is_purchased !== false,
           purchasePrice: Number(item.purchase_price || 0),
-          purchaseAccountCode: item.purchase_account_code || '6105',
+          purchaseAccountCode: item.purchase_account_code || '6-1006',
           purchaseTaxType: Number(item.purchase_tax_type || 0),
           isSold: Boolean(item.is_sold),
           sellingPrice: Number(item.selling_price || 0),
-          salesAccountCode: item.sales_account_code || '4101',
+          salesAccountCode: item.sales_account_code || '4-1001',
           salesTaxType: Number(item.sales_tax_type || 0),
-          discountAccountCode: item.discount_account_code || '4-40201',
+          discountAccountCode: item.discount_account_code || '4-1100',
           isActive: item.is_active !== false,
           createdAt: item.created_at,
           updatedAt: item.updated_at
@@ -2667,7 +2674,29 @@ export async function fetchProducts() {
     }
   }
 
-  return getLocal(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
+  const localProducts = getLocal(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
+  const hasLegacyProducts = Array.isArray(localProducts) && localProducts.some(p => p.id === 'prd-1' && p.purchaseAccountCode === '6105');
+  if (hasLegacyProducts) {
+    const LEGACY_MAP = {
+      '6105': '6-1006',
+      '1205': '1-1501',
+      '6103': '6-1010',
+      '6102': '6-1002',
+      '6107': '6-1009',
+      '4101': '4-1011',
+      '4-41100': '4-1011',
+      '4-40201': '4-1100'
+    };
+    const migrated = localProducts.map(p => ({
+      ...p,
+      purchaseAccountCode: LEGACY_MAP[p.purchaseAccountCode] || p.purchaseAccountCode,
+      salesAccountCode: LEGACY_MAP[p.salesAccountCode] || p.salesAccountCode,
+      discountAccountCode: LEGACY_MAP[p.discountAccountCode] || p.discountAccountCode
+    }));
+    setLocal(STORAGE_KEYS.PRODUCTS, migrated);
+    return migrated;
+  }
+  return localProducts;
 }
 
 export async function saveProduct(product) {
@@ -3039,10 +3068,10 @@ export async function saveSalesInvoice(inv, options = {}) {
   };
 
   if (postNow && !newInv.journalEntryId) {
-    const arCode = newInv.arAccountCode || mappings.find(m => m.mappingKey === 'default_ar')?.accountCode || '1120';
-    const salesCode = newInv.salesAccountCode || mappings.find(m => m.mappingKey === 'default_sales')?.accountCode || '4101';
-    const discCode = mappings.find(m => m.mappingKey === 'default_sales_discount')?.accountCode || '4-40201';
-    const ppnOutCode = mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2115';
+    const arCode = newInv.arAccountCode || mappings.find(m => m.mappingKey === 'default_ar')?.accountCode || '1-1003';
+    const salesCode = newInv.salesAccountCode || mappings.find(m => m.mappingKey === 'default_sales')?.accountCode || '4-1001';
+    const discCode = mappings.find(m => m.mappingKey === 'default_sales_discount')?.accountCode || '4-1100';
+    const ppnOutCode = mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
 
     const getName = (code, fb) => coaList.find(c => c.code === code)?.name || fb;
 

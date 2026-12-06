@@ -24,6 +24,7 @@ export default function SearchableSelect({
   className = '',
   emptyMessage = 'Data tidak ditemukan',
   actionOption = null, // { label: '+ Tambah Vendor', onSelect: () => {} }
+  actionPosition = 'top', // 'top' | 'bottom'
   renderOption = null,
   renderSelected = null,
   size = 'sm'
@@ -269,8 +270,8 @@ export default function SearchableSelect({
             </div>
           </div>
 
-          {/* Action Option (e.g. "+ Tambah Vendor Baru") */}
-          {actionOption && (
+          {/* Action Option Top (e.g. "+ Tambah Vendor Baru") */}
+          {actionOption && actionPosition !== 'bottom' && (
             <div className="p-1 border-b border-slate-100 bg-emerald-50/50">
               <button
                 type="button"
@@ -353,6 +354,22 @@ export default function SearchableSelect({
               })
             )}
           </div>
+
+          {/* Action Option Bottom (always visible at bottom of dropdown) */}
+          {actionOption && actionPosition === 'bottom' && (
+            <div className="p-1 border-t border-slate-200 bg-emerald-50/70 sticky bottom-0 z-10">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsOpen(false);
+                  actionOption.onSelect && actionOption.onSelect();
+                }}
+                className="w-full text-left px-2.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100/80 rounded-lg transition flex items-center gap-1.5"
+              >
+                <span>{actionOption.label}</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

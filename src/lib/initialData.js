@@ -4,53 +4,80 @@
  */
 
 export const INITIAL_COA = [
-  // 1. ASET
-  { id: '1101', code: '1101', name: 'Kas Kecil (Petty Cash)', category: 'Asset', subCategory: 'Kas & Bank', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1104', code: '1104', name: 'Kas Besar (Main Cash)', category: 'Asset', subCategory: 'Kas & Bank', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1102', code: '1102', name: 'Bank BCA Operasional', category: 'Asset', subCategory: 'Kas & Bank', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1103', code: '1103', name: 'Bank Mandiri Payroll & Tax', category: 'Asset', subCategory: 'Kas & Bank', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1120', code: '1120', name: 'Piutang Usaha (Accounts Receivable)', category: 'Asset', subCategory: 'Piutang', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1130', code: '1130', name: 'Persediaan Barang Dagang / Bahan', category: 'Asset', subCategory: 'Persediaan', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1140', code: '1140', name: 'Uang Muka Pembelian / Vendor Advance', category: 'Asset', subCategory: 'Uang Muka', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1150', code: '1150', name: 'Pajak Dibayar di Muka - PPh 22', category: 'Asset', subCategory: 'Pajak Dibayar di Muka', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1151', code: '1151', name: 'Pajak Dibayar di Muka - PPh 23', category: 'Asset', subCategory: 'Pajak Dibayar di Muka', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1152', code: '1152', name: 'Pajak Dibayar di Muka - PPh 25 (Angsuran)', category: 'Asset', subCategory: 'Pajak Dibayar di Muka', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1153', code: '1153', name: 'PPN Masukan (Input VAT)', category: 'Asset', subCategory: 'Pajak Dibayar di Muka', normalBalance: 'Debit', level: 3, parentCode: '1100', balance: 0, isActive: true },
-  { id: '1201', code: '1201', name: 'Peralatan & Server Kantor', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Debit', level: 3, parentCode: '1200', balance: 0, isActive: true },
-  { id: '1202', code: '1202', name: 'Kendaraan Operasional', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Debit', level: 3, parentCode: '1200', balance: 0, isActive: true },
+  // 1. ASET - Aset Lancar
+  { id: '1-1001', code: '1-1001', name: 'Kas', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1002', code: '1-1002', name: 'Bank', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1003', code: '1-1003', name: 'Piutang Usaha (Customer)', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1004', code: '1-1004', name: 'Piutang Karyawan', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1005', code: '1-1005', name: 'Uang Muka Supplier/Vendor', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1006', code: '1-1006', name: 'Perlengkapan Kantor', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1007', code: '1-1007', name: 'Biaya Dibayar Dimuka', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1008', code: '1-1008', name: 'Pajak Dibayar Dimuka - PPh 21', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1009', code: '1-1009', name: 'Pajak Dibayar Dimuka - PPh 23', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
+  { id: '1-1010', code: '1-1010', name: 'Pajak Dibayar Dimuka - PPh 25', category: 'Asset', subCategory: 'Aset Lancar', normalBalance: 'Debit', level: 3, parentCode: '1-1000', balance: 0, isActive: true },
 
-  // 2. KEWAJIBAN / LIABILITAS
-  { id: '2101', code: '2101', name: 'Hutang Usaha (Accounts Payable)', category: 'Liability', subCategory: 'Kewajiban Lancar', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2102', code: '2102', name: 'Hutang Gaji & Honorarium', category: 'Liability', subCategory: 'Kewajiban Lancar', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2111', code: '2111', name: 'Hutang Pajak - PPh 21 Karyawan/Ahli', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2112', code: '2112', name: 'Hutang Pajak - PPh 22 Pengadaan', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2113', code: '2113', name: 'Hutang Pajak - PPh 23 Jasa/Sewa', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2114', code: '2114', name: 'Hutang Pajak - PPh 4 Ayat (2) Final', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2115', code: '2115', name: 'Hutang Pajak - PPN Keluaran', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
-  { id: '2116', code: '2116', name: 'Hutang Pajak - PPh 25 Angsuran', category: 'Liability', subCategory: 'Hutang Pajak', normalBalance: 'Credit', level: 3, parentCode: '2100', balance: 0, isActive: true },
+  // 1. ASET - Aset Tetap
+  { id: '1-1501', code: '1-1501', name: 'Peralatan Kantor', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Debit', level: 3, parentCode: '1-1500', balance: 0, isActive: true },
+  { id: '1-1502', code: '1-1502', name: 'Akumulasi Penyusutan Peralatan', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Credit', level: 3, parentCode: '1-1500', balance: 0, isActive: true },
+  { id: '1-1503', code: '1-1503', name: 'Kendaraan Operasional', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Debit', level: 3, parentCode: '1-1500', balance: 0, isActive: true },
+  { id: '1-1504', code: '1-1504', name: 'Akumulasi Penyusutan Kendaraan', category: 'Asset', subCategory: 'Aset Tetap', normalBalance: 'Credit', level: 3, parentCode: '1-1500', balance: 0, isActive: true },
 
-  // 3. EKUITAS
-  { id: '3101', code: '3101', name: 'Modal Disetor', category: 'Equity', subCategory: 'Modal', normalBalance: 'Credit', level: 3, parentCode: '3100', balance: 0, isActive: true },
-  { id: '3201', code: '3201', name: 'Laba Ditahan (Retained Earnings)', category: 'Equity', subCategory: 'Laba Ditahan', normalBalance: 'Credit', level: 3, parentCode: '3100', balance: 0, isActive: true },
+  // 2. LIABILITAS - Liabilitas Jangka Pendek
+  { id: '2-1001', code: '2-1001', name: 'Hutang Usaha (Vendor)', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1010', code: '2-1010', name: 'Hutang Pajak PPh 21', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1011', code: '2-1011', name: 'Hutang Pajak PPh 23', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1003', code: '2-1003', name: 'Uang Muka Customer (Pendapatan Diterima Dimuka)', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1004', code: '2-1004', name: 'Hutang Gaji', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1005', code: '2-1005', name: 'Biaya Masih Harus Dibayar', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+  { id: '2-1006', code: '2-1006', name: 'Hutang Lain-lain', category: 'Liability', subCategory: 'Liabilitas Jangka Pendek', normalBalance: 'Credit', level: 3, parentCode: '2-1000', balance: 0, isActive: true },
+
+  // 2. LIABILITAS - Liabilitas Jangka Panjang
+  { id: '2-1501', code: '2-1501', name: 'Hutang Bank Jangka Panjang', category: 'Liability', subCategory: 'Liabilitas Jangka Panjang', normalBalance: 'Credit', level: 3, parentCode: '2-1500', balance: 0, isActive: true },
+
+  // 3. MODAL
+  { id: '3-1001', code: '3-1001', name: 'Modal Pemilik', category: 'Equity', subCategory: 'Modal', normalBalance: 'Credit', level: 3, parentCode: '3-1000', balance: 0, isActive: true },
+  { id: '3-1002', code: '3-1002', name: 'Prive Pemilik', category: 'Equity', subCategory: 'Modal', normalBalance: 'Debit', level: 3, parentCode: '3-1000', balance: 0, isActive: true },
+  { id: '3-1003', code: '3-1003', name: 'Laba Ditahan', category: 'Equity', subCategory: 'Modal', normalBalance: 'Credit', level: 3, parentCode: '3-1000', balance: 0, isActive: true },
 
   // 4. PENDAPATAN
-  { id: '4101', code: '4101', name: 'Pendapatan Jasa & Proyek', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4100', balance: 0, isActive: true },
-  { id: '4102', code: '4102', name: 'Pendapatan Lisensi & Pemeliharaan', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4100', balance: 0, isActive: true },
-  { id: '4-41100', code: '4-41100', name: 'Pendapatan Mitra', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4100', balance: 0, isActive: true },
-  { id: '4-40201', code: '4-40201', name: 'Unbilled Revenues / Diskon Penjualan', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Debit', level: 3, parentCode: '4100', balance: 0, isActive: true },
+  { id: '4-1001', code: '4-1001', name: 'Pendapatan Tiket (Ticketing)', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1002', code: '4-1002', name: 'Pendapatan Sewa Kendaraan', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1003', code: '4-1003', name: 'Pendapatan Hotel/Akomodasi (Retail)', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1004', code: '4-1004', name: 'Pendapatan Catering/F&B Service', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1005', code: '4-1005', name: 'Pendapatan Paket Tour', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1006', code: '4-1006', name: 'Pendapatan MICE', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1007', code: '4-1007', name: 'Pendapatan Jasa Pengurusan Visa', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1008', code: '4-1008', name: 'Pendapatan Asuransi perjalan', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1011', code: '4-1011', name: 'Pendapatan Lain-lain', category: 'Revenue', subCategory: 'Pendapatan Usaha', normalBalance: 'Credit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
+  { id: '4-1100', code: '4-1100', name: 'Diskon Penjualan', category: 'Revenue', subCategory: 'Pengurang Pendapatan', normalBalance: 'Debit', level: 3, parentCode: '4-1000', balance: 0, isActive: true },
 
   // 5. BEBAN POKOK PENJUALAN (HPP)
-  { id: '5101', code: '5101', name: 'Beban Subkontraktor & Jasa Ahli Proyek', category: 'Expense', subCategory: 'HPP', normalBalance: 'Debit', level: 3, parentCode: '5100', balance: 0, isActive: true },
-  { id: '5102', code: '5102', name: 'Biaya Server Cloud & Lisensi Pihak Ketiga', category: 'Expense', subCategory: 'HPP', normalBalance: 'Debit', level: 3, parentCode: '5100', balance: 0, isActive: true },
+  { id: '5-1001', code: '5-1001', name: 'HPP Tiket (Ticketing)', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1002', code: '5-1002', name: 'HPP Sewa Kendaraan', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1003', code: '5-1003', name: 'HPP Hotel/Akomodasi (Retail)', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1004', code: '5-1004', name: 'HPP Catering/F&B Service', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1005', code: '5-1005', name: 'HPP Paket Tour', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1006', code: '5-1006', name: 'HPP MICE', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1007', code: '5-1007', name: 'HPP Jasa Pengurusan Visa', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1008', code: '5-1008', name: 'HPP Asuransi perjalan', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
+  { id: '5-1009', code: '5-1009', name: 'Beban HPP Lain - lain', category: 'COGS', subCategory: 'Beban Pokok Penjualan (HPP)', normalBalance: 'Debit', level: 3, parentCode: '5-1000', balance: 0, isActive: true },
 
   // 6. BEBAN OPERASIONAL
-  { id: '6101', code: '6101', name: 'Beban Gaji & Tunjangan Karyawan', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6102', code: '6102', name: 'Beban Sewa Gedung & Ruang Kantor', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6103', code: '6103', name: 'Beban Konsultan Hukum, Pajak & Akuntansi', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6104', code: '6104', name: 'Beban Perjalanan Dinas & Transportasi', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6105', code: '6105', name: 'Beban Perlengkapan & ATK Kantor', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6106', code: '6106', name: 'Beban Listrik, Air, & Internet Dedicated', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true },
-  { id: '6107', code: '6107', name: 'Beban Pemeliharaan & Renovasi Kantor', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6100', balance: 0, isActive: true }
+  { id: '6-1001', code: '6-1001', name: 'Beban Gaji & Tunjangan', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1002', code: '6-1002', name: 'Beban Sewa Kantor', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1003', code: '6-1003', name: 'Beban Listrik, Air & Internet', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1004', code: '6-1004', name: 'Beban Marketing, Entertain & Promosi', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1005', code: '6-1005', name: 'Beban Komisi Agen/Reseller', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1006', code: '6-1006', name: 'Beban ATK & Percetakan', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1007', code: '6-1007', name: 'Beban Penyusutan', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1008', code: '6-1008', name: 'Beban Transportasi & Perjalanan Dinas', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1009', code: '6-1009', name: 'Beban Lain-lain Operasional', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+  { id: '6-1010', code: '6-1010', name: 'Beban Jasa Administrasi dan keuangan', category: 'Expense', subCategory: 'Beban Operasional', normalBalance: 'Debit', level: 3, parentCode: '6-1000', balance: 0, isActive: true },
+
+  // 7. PENDAPATAN & BEBAN LAIN-LAIN
+  { id: '7-1001', code: '7-1001', name: 'Pendapatan Bunga Bank', category: 'Other Revenue', subCategory: 'Pendapatan & Beban Lain-lain', normalBalance: 'Credit', level: 3, parentCode: '7-1000', balance: 0, isActive: true },
+  { id: '7-1002', code: '7-1002', name: 'Beban Administrasi Bank', category: 'Other Expense', subCategory: 'Pendapatan & Beban Lain-lain', normalBalance: 'Debit', level: 3, parentCode: '7-1000', balance: 0, isActive: true },
+  { id: '7-1003', code: '7-1003', name: 'Beban Pajak Penghasilan', category: 'Other Expense', subCategory: 'Pendapatan & Beban Lain-lain', normalBalance: 'Debit', level: 3, parentCode: '7-1000', balance: 0, isActive: true }
 ];
 
 export const INITIAL_VENDORS = [
@@ -338,13 +365,13 @@ export const INITIAL_PRODUCTS = [
     imageUrl: '',
     isPurchased: true,
     purchasePrice: 55000,
-    purchaseAccountCode: '6105', // Beban Perlengkapan & ATK Kantor
+    purchaseAccountCode: '6-1006', // Beban ATK & Percetakan
     purchaseTaxType: 11, // PPN 11%
     isSold: false,
     sellingPrice: 0,
-    salesAccountCode: '4101',
+    salesAccountCode: '4-1011',
     salesTaxType: 0,
-    discountAccountCode: '4-40201',
+    discountAccountCode: '4-1100',
     isActive: true
   },
   {
@@ -359,13 +386,13 @@ export const INITIAL_PRODUCTS = [
     imageUrl: '',
     isPurchased: true,
     purchasePrice: 14500000,
-    purchaseAccountCode: '1205', // Peralatan Kantor & Komputer (Aset)
+    purchaseAccountCode: '1-1501', // Peralatan Kantor
     purchaseTaxType: 11,
     isSold: true,
     sellingPrice: 17200000,
-    salesAccountCode: '4-41100', // Pendapatan Mitra
+    salesAccountCode: '4-1011', // Pendapatan Lain-lain
     salesTaxType: 11,
-    discountAccountCode: '4-40201',
+    discountAccountCode: '4-1100',
     isActive: true
   },
   {
@@ -380,13 +407,13 @@ export const INITIAL_PRODUCTS = [
     imageUrl: '',
     isPurchased: true,
     purchasePrice: 15000000,
-    purchaseAccountCode: '6103', // Beban Konsultan Hukum, Pajak & Akuntansi
+    purchaseAccountCode: '6-1010', // Beban Jasa Administrasi dan keuangan
     purchaseTaxType: 11,
     isSold: true,
     sellingPrice: 20000000,
-    salesAccountCode: '4101', // Pendapatan Jasa & Proyek
+    salesAccountCode: '4-1011', // Pendapatan Lain-lain
     salesTaxType: 11,
-    discountAccountCode: '4-40201',
+    discountAccountCode: '4-1100',
     isActive: true
   },
   {
@@ -401,13 +428,13 @@ export const INITIAL_PRODUCTS = [
     imageUrl: '',
     isPurchased: true,
     purchasePrice: 40000000,
-    purchaseAccountCode: '6102', // Beban Sewa Gedung & Ruang Kantor
+    purchaseAccountCode: '6-1002', // Beban Sewa Kantor
     purchaseTaxType: 11,
     isSold: false,
     sellingPrice: 0,
-    salesAccountCode: '4101',
+    salesAccountCode: '4-1011',
     salesTaxType: 0,
-    discountAccountCode: '4-40201',
+    discountAccountCode: '4-1100',
     isActive: true
   },
   {
@@ -422,13 +449,13 @@ export const INITIAL_PRODUCTS = [
     imageUrl: '',
     isPurchased: true,
     purchasePrice: 22000000,
-    purchaseAccountCode: '6107', // Beban Pemeliharaan & Renovasi Kantor
+    purchaseAccountCode: '6-1009', // Beban Lain-lain Operasional
     purchaseTaxType: 1.1, // PPN 1.1%
     isSold: false,
     sellingPrice: 0,
-    salesAccountCode: '4101',
+    salesAccountCode: '4-1011',
     salesTaxType: 0,
-    discountAccountCode: '4-40201',
+    discountAccountCode: '4-1100',
     isActive: true
   }
 ];

@@ -34,8 +34,8 @@ export default function ExpenseCashBankModule({
     department: 'Operations',
     payeeName: '',
     description: '',
-    expenseAccountCode: '6105',
-    paymentAccountCode: '1101',
+    expenseAccountCode: '6-1006',
+    paymentAccountCode: '1-1001',
     dppAmount: 0,
     ppnAmount: 0,
     referenceNo: ''
@@ -45,8 +45,8 @@ export default function ExpenseCashBankModule({
     txNumber: `CB-${today.slice(0, 7).replace('-', '')}-${String(cashBankTx.length + 1).padStart(3, '0')}`,
     txDate: today,
     txType: 'Kas Masuk',
-    cashAccountCode: '1102',
-    contraAccountCode: '3101',
+    cashAccountCode: '1-1002',
+    contraAccountCode: '3-1001',
     partnerName: '',
     referenceNo: '',
     description: '',
@@ -54,7 +54,7 @@ export default function ExpenseCashBankModule({
   });
 
   const cashBankAccounts = useMemo(
-    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code.startsWith('110')),
+    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code === '1-1001' || c.code === '1-1002' || c.code.startsWith('110')),
     [coaList]
   );
 

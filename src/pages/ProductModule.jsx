@@ -66,13 +66,13 @@ const INITIAL_FORM_STATE = {
   // Harga dan Persediaan
   isPurchased: true,
   purchasePrice: 0,
-  purchaseAccountCode: '6105', // Default: Beban Perlengkapan & ATK Kantor
+  purchaseAccountCode: '6-1006', // Default: Beban ATK & Percetakan
   purchaseTaxType: 11, // Default PPN 11%
   isSold: false,
   sellingPrice: 0,
-  salesAccountCode: '4-41100', // Default: Pendapatan Mitra
+  salesAccountCode: '4-1001', // Default: Pendapatan Tiket (Ticketing)
   salesTaxType: 11,
-  discountAccountCode: '4-40201', // Default: Unbilled Revenues / Diskon
+  discountAccountCode: '4-1100', // Default: Diskon Penjualan
   isActive: true
 };
 
@@ -109,7 +109,12 @@ export default function ProductModule({
 
   // Filtered COA Options
   const purchaseCoaAccounts = useMemo(() => {
-    return coaList.filter(a => a.category === 'Expense' || a.category === 'Asset');
+    return coaList.filter(a =>
+      a.category === 'Expense' ||
+      a.category === 'Asset' ||
+      a.category === 'COGS' ||
+      a.category === 'Other Expense'
+    );
   }, [coaList]);
 
   const salesCoaAccounts = useMemo(() => {
@@ -174,9 +179,9 @@ export default function ProductModule({
       sellingPrice: product.sellingPrice || 0,
       purchaseTaxType: product.purchaseTaxType !== undefined ? product.purchaseTaxType : 11,
       salesTaxType: product.salesTaxType !== undefined ? product.salesTaxType : 11,
-      purchaseAccountCode: product.purchaseAccountCode || '6105',
-      salesAccountCode: product.salesAccountCode || '4-41100',
-      discountAccountCode: product.discountAccountCode || '4-40201'
+      purchaseAccountCode: product.purchaseAccountCode || '6-1006',
+      salesAccountCode: product.salesAccountCode || '4-1001',
+      discountAccountCode: product.discountAccountCode || '4-1100'
     });
     setIsEditing(true);
     setIsModalOpen(true);

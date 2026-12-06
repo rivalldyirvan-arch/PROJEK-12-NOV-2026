@@ -84,7 +84,7 @@ export default function AssetModule({
     disposalType: 'Sold',
     sellingPrice: 0,
     disposalExpenses: 0,
-    paymentAccountCode: '1102',
+    paymentAccountCode: '1-1002',
     buyerInfo: '',
     notes: ''
   });
@@ -489,7 +489,7 @@ export default function AssetModule({
       disposalType: 'Sold',
       sellingPrice: 0,
       disposalExpenses: 0,
-      paymentAccountCode: '1102',
+      paymentAccountCode: '1-1002',
       buyerInfo: '',
       notes: ''
     });
@@ -1816,7 +1816,7 @@ export default function AssetModule({
                       <SearchableSelect
                         value={disposalForm.paymentAccountCode}
                         onChange={val => setDisposalForm({ ...disposalForm, paymentAccountCode: val })}
-                        options={coaList.filter(a => a.subCategory === 'Kas & Bank' || a.category === 'Asset').map(a => ({
+                        options={coaList.filter(a => a.subCategory === 'Kas & Bank' || a.code === '1-1001' || a.code === '1-1002' || a.category === 'Asset').map(a => ({
                           value: a.code,
                           label: a.name,
                           code: a.code,

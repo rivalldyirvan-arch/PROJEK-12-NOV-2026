@@ -39,20 +39,20 @@ export const DEFAULT_JOURNAL_SEQUENCES = JOURNAL_TYPES.map((jt) => ({
 }));
 
 export const DEFAULT_COA_MAPPINGS = [
-  { id: 'map-sales', mappingKey: 'default_sales', label: 'Pendapatan Penjualan Default', moduleGroup: 'Penjualan', accountCode: '4101', description: 'Akun kredit pendapatan utama saat faktur penjualan diposting' },
-  { id: 'map-sales-disc', mappingKey: 'default_sales_discount', label: 'Diskon / Retur Penjualan', moduleGroup: 'Penjualan', accountCode: '4-40201', description: 'Akun debit pengurang pendapatan penjualan' },
-  { id: 'map-ar', mappingKey: 'default_ar', label: 'Piutang Usaha (AR)', moduleGroup: 'Piutang', accountCode: '1120', description: 'Akun piutang dagang pelanggan' },
-  { id: 'map-purchase', mappingKey: 'default_purchase_expense', label: 'Beban Pembelian / Pengadaan', moduleGroup: 'Pembelian', accountCode: '6105', description: 'Akun beban default saat transaksi pembelian' },
-  { id: 'map-ap', mappingKey: 'default_ap', label: 'Utang Usaha (AP)', moduleGroup: 'Utang', accountCode: '2101', description: 'Akun hutang usaha rekanan/vendor' },
-  { id: 'map-cash', mappingKey: 'default_cash', label: 'Kas Kecil / Kas Operasional', moduleGroup: 'Kas & Bank', accountCode: '1101', description: 'Akun kas default untuk transaksi tunai' },
-  { id: 'map-bank', mappingKey: 'default_bank', label: 'Bank Operasional Utama', moduleGroup: 'Kas & Bank', accountCode: '1102', description: 'Akun bank default untuk transfer & pelunasan' },
-  { id: 'map-ppn-in', mappingKey: 'default_ppn_masukan', label: 'PPN Masukan (Input VAT)', moduleGroup: 'Pajak', accountCode: '1601', description: 'Akun PPN Masukan atas pembelian' },
-  { id: 'map-ppn-out', mappingKey: 'default_ppn_keluaran', label: 'PPN Keluaran (Output VAT)', moduleGroup: 'Pajak', accountCode: '2115', description: 'Akun PPN Keluaran atas penjualan' },
-  { id: 'map-pph23', mappingKey: 'default_pph23_payable', label: 'Utang Pajak PPh 23', moduleGroup: 'Pajak', accountCode: '2113', description: 'Akun pemotongan PPh 23' },
-  { id: 'map-inventory', mappingKey: 'default_inventory', label: 'Persediaan Barang Dagang', moduleGroup: 'Persediaan', accountCode: '1130', description: 'Akun persediaan barang dagang' },
-  { id: 'map-asset', mappingKey: 'default_fixed_asset', label: 'Aset Tetap Peralatan & Server', moduleGroup: 'Aset Tetap', accountCode: '1201', description: 'Akun kapitalisasi aset tetap default' },
-  { id: 'map-retained', mappingKey: 'default_retained_earnings', label: 'Laba Ditahan (Retained Earnings)', moduleGroup: 'Ekuitas', accountCode: '3201', description: 'Akun tujuan pemindahan laba/rugi saat closing' },
-  { id: 'map-summary', mappingKey: 'default_income_summary', label: 'Ikhtisar Laba Rugi', moduleGroup: 'Closing', accountCode: '3901', description: 'Akun penampung sementara saat jurnal penutup' }
+  { id: 'map-sales', mappingKey: 'default_sales', label: 'Pendapatan Penjualan Default', moduleGroup: 'Penjualan', accountCode: '4-1001', description: 'Akun kredit pendapatan utama saat faktur penjualan diposting' },
+  { id: 'map-sales-disc', mappingKey: 'default_sales_discount', label: 'Diskon / Retur Penjualan', moduleGroup: 'Penjualan', accountCode: '4-1100', description: 'Akun debit pengurang pendapatan penjualan' },
+  { id: 'map-ar', mappingKey: 'default_ar', label: 'Piutang Usaha (AR)', moduleGroup: 'Piutang', accountCode: '1-1003', description: 'Akun piutang dagang pelanggan' },
+  { id: 'map-purchase', mappingKey: 'default_purchase_expense', label: 'Beban Pembelian / Pengadaan', moduleGroup: 'Pembelian', accountCode: '6-1006', description: 'Akun beban default saat transaksi pembelian' },
+  { id: 'map-ap', mappingKey: 'default_ap', label: 'Utang Usaha (AP)', moduleGroup: 'Utang', accountCode: '2-1001', description: 'Akun hutang usaha rekanan/vendor' },
+  { id: 'map-cash', mappingKey: 'default_cash', label: 'Kas Kecil / Kas Operasional', moduleGroup: 'Kas & Bank', accountCode: '1-1001', description: 'Akun kas default untuk transaksi tunai' },
+  { id: 'map-bank', mappingKey: 'default_bank', label: 'Bank Operasional Utama', moduleGroup: 'Kas & Bank', accountCode: '1-1002', description: 'Akun bank default untuk transfer & pelunasan' },
+  { id: 'map-ppn-in', mappingKey: 'default_ppn_masukan', label: 'PPN Masukan / Biaya Dibayar Dimuka', moduleGroup: 'Pajak', accountCode: '1-1007', description: 'Akun pajak/biaya dibayar dimuka atas pembelian' },
+  { id: 'map-ppn-out', mappingKey: 'default_ppn_keluaran', label: 'Hutang Lain-lain / PPN Keluaran', moduleGroup: 'Pajak', accountCode: '2-1006', description: 'Akun PPN Keluaran atas penjualan' },
+  { id: 'map-pph23', mappingKey: 'default_pph23_payable', label: 'Utang Pajak PPh 23', moduleGroup: 'Pajak', accountCode: '2-1011', description: 'Akun pemotongan PPh 23' },
+  { id: 'map-inventory', mappingKey: 'default_inventory', label: 'Perlengkapan Kantor / Persediaan', moduleGroup: 'Persediaan', accountCode: '1-1006', description: 'Akun perlengkapan/persediaan' },
+  { id: 'map-asset', mappingKey: 'default_fixed_asset', label: 'Aset Tetap Peralatan Kantor', moduleGroup: 'Aset Tetap', accountCode: '1-1501', description: 'Akun kapitalisasi aset tetap default' },
+  { id: 'map-retained', mappingKey: 'default_retained_earnings', label: 'Laba Ditahan (Retained Earnings)', moduleGroup: 'Ekuitas', accountCode: '3-1003', description: 'Akun tujuan pemindahan laba/rugi saat closing' },
+  { id: 'map-summary', mappingKey: 'default_income_summary', label: 'Ikhtisar Laba Rugi', moduleGroup: 'Closing', accountCode: '3-1003', description: 'Akun penampung sementara saat jurnal penutup' }
 ];
 
 const MONTH_NAMES_ID = [
@@ -447,15 +447,15 @@ export function buildTrialBalance({ coaList = [], journalEntries = [], startDate
 }
 
 export const ADJUSTMENT_TYPES = [
-  { key: 'accrued_expense', label: 'Beban yang Masih Harus Dibayar (Accrued Expenses)', defaultDebit: '6106', defaultCredit: '2102' },
-  { key: 'accrued_revenue', label: 'Pendapatan yang Masih Harus Diterima (Accrued Revenue)', defaultDebit: '1120', defaultCredit: '4101' },
-  { key: 'prepaid_expense', label: 'Beban Dibayar di Muka (Prepaid Expenses)', defaultDebit: '6102', defaultCredit: '1140' },
-  { key: 'unearned_revenue', label: 'Pendapatan Diterima di Muka (Unearned Revenue)', defaultDebit: '2101', defaultCredit: '4102' },
-  { key: 'depreciation', label: 'Penyusutan Aset Tetap (Depreciation)', defaultDebit: '6107', defaultCredit: '1201' },
-  { key: 'amortization', label: 'Amortisasi Aset Takberwujud', defaultDebit: '6105', defaultCredit: '1201' },
-  { key: 'inventory_adj', label: 'Penyesuaian Persediaan', defaultDebit: '5101', defaultCredit: '1130' },
-  { key: 'bad_debt', label: 'Cadangan Kerugian Piutang', defaultDebit: '8103', defaultCredit: '1120' },
-  { key: 'other_adj', label: 'Penyesuaian Akuntansi Lainnya', defaultDebit: '6105', defaultCredit: '2101' }
+  { key: 'accrued_expense', label: 'Beban yang Masih Harus Dibayar (Accrued Expenses)', defaultDebit: '6-1003', defaultCredit: '2-1005' },
+  { key: 'accrued_revenue', label: 'Pendapatan yang Masih Harus Diterima (Accrued Revenue)', defaultDebit: '1-1003', defaultCredit: '4-1001' },
+  { key: 'prepaid_expense', label: 'Beban Dibayar di Muka (Prepaid Expenses)', defaultDebit: '6-1002', defaultCredit: '1-1007' },
+  { key: 'unearned_revenue', label: 'Pendapatan Diterima di Muka (Unearned Revenue)', defaultDebit: '2-1003', defaultCredit: '4-1001' },
+  { key: 'depreciation', label: 'Penyusutan Aset Tetap (Depreciation)', defaultDebit: '6-1007', defaultCredit: '1-1502' },
+  { key: 'amortization', label: 'Amortisasi Aset Takberwujud', defaultDebit: '6-1009', defaultCredit: '1-1502' },
+  { key: 'inventory_adj', label: 'Penyesuaian Perlengkapan/Persediaan', defaultDebit: '6-1006', defaultCredit: '1-1006' },
+  { key: 'bad_debt', label: 'Cadangan Kerugian Piutang', defaultDebit: '6-1009', defaultCredit: '1-1003' },
+  { key: 'other_adj', label: 'Penyesuaian Akuntansi Lainnya', defaultDebit: '6-1009', defaultCredit: '2-1001' }
 ];
 
 export function isNominalCategory(acc) {
@@ -742,17 +742,17 @@ export function buildIncomeStatement({ coaList = [], journalEntries = [], startD
   // Ambil semua akun dan hitung net movement selama periode (bukan kumulatif)
   const rows = coaList.map(acc => {
     const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    // Untuk akun kredit-normal (Revenue, Other Revenue): nilai positif = kredit lebih besar → pendapatan
-    // Untuk akun debit-normal (COGS, Expense, Other Expense): nilai positif = debit lebih besar → beban
-    const isDebitNormal = acc.normalBalance === 'Debit';
-    const amount = isDebitNormal ? (pb.debit - pb.credit) : (pb.credit - pb.debit);
+    // Revenue & Other Revenue: positif = kredit > debit (sehingga contra-revenue seperti 4-1100 Diskon Penjualan otomatis bernilai negatif & mengurangi totalRevenue)
+    // COGS, Expense, Other Expense: positif = debit > kredit
+    const isRevenueGroup = acc.category === 'Revenue' || acc.category === 'Other Revenue';
+    const amount = isRevenueGroup ? (pb.credit - pb.debit) : (pb.debit - pb.credit);
     return {
       code: acc.code,
       name: acc.name,
       category: acc.category,
       subCategory: acc.subCategory || '',
       normalBalance: acc.normalBalance,
-      amount, // positif selalu berarti "angka yang bermakna" sesuai sifat akun
+      amount,
       debit: pb.debit,
       credit: pb.credit
     };
@@ -792,6 +792,7 @@ export function buildIncomeStatement({ coaList = [], journalEntries = [], startD
     r.category === 'Other Expense' &&
     (r.name.toLowerCase().includes('pajak penghasilan') ||
       r.name.toLowerCase().includes('income tax') ||
+      r.code === '7-1003' ||
       r.code === '8201')
   );
   const totalTax = taxRows.reduce((s, r) => s + r.amount, 0);
@@ -841,11 +842,17 @@ export function buildBalanceSheet({ coaList = [], journalEntries = [], asOfDate 
 
   const rows = coaList.map(acc => {
     const net = getAccountNetBalance(acc, effective, asOfDate);
-    // net: positif = sesuai sifat normal (asset=debit, liab/eq=credit dalam nilai absolut)
-    // Untuk asset (debit-normal): net positif = balance positif
-    // Untuk liab/equity (credit-normal): net negatif = balance positif (saldo kredit)
-    const isDebitNormal = acc.normalBalance === 'Debit';
-    const balance = isDebitNormal ? Math.max(net, 0) : Math.max(-net, 0);
+    // net = debit - credit
+    // Asset: saldo normal Debit positif, contra-asset (Akumulasi Penyusutan, normalBalance Credit/Kredit) bernilai negatif agar mengurangi total Aset
+    // Liability & Equity: saldo normal Credit/Kredit positif, contra-equity (Prive Pemilik, normalBalance Debit) bernilai negatif agar mengurangi total Ekuitas
+    let balance = 0;
+    if (acc.category === 'Asset') {
+      balance = acc.normalBalance === 'Debit' ? Math.max(net, 0) : -Math.max(-net, 0);
+    } else {
+      balance = (acc.normalBalance === 'Credit' || acc.normalBalance === 'Kredit')
+        ? Math.max(-net, 0)
+        : -Math.max(net, 0);
+    }
 
     return {
       code: acc.code,
@@ -860,8 +867,10 @@ export function buildBalanceSheet({ coaList = [], journalEntries = [], asOfDate 
 
   // ASET
   const assetRows = rows.filter(r => r.category === 'Asset');
-  // Sub-kelompok aset: Lancar (kode 11xx) vs Tetap (kode 12xx+)
-  const currentAssetRows = assetRows.filter(r => r.code.startsWith('11') || r.subCategory === 'Lancar' || r.name.toLowerCase().includes('lancar'));
+  // Sub-kelompok aset: Lancar (kode 1-10xx / 11xx) vs Tetap (kode 1-15xx / 12xx+)
+  const currentAssetRows = assetRows.filter(
+    r => r.code.startsWith('1-10') || r.code.startsWith('11') || r.subCategory.toLowerCase().includes('lancar') || r.name.toLowerCase().includes('lancar')
+  );
   const fixedAssetRows = assetRows.filter(r => !currentAssetRows.includes(r));
   const totalCurrentAssets = currentAssetRows.reduce((s, r) => s + r.balance, 0);
   const totalFixedAssets = fixedAssetRows.reduce((s, r) => s + r.balance, 0);
@@ -869,7 +878,9 @@ export function buildBalanceSheet({ coaList = [], journalEntries = [], asOfDate 
 
   // KEWAJIBAN
   const liabilityRows = rows.filter(r => r.category === 'Liability');
-  const currentLiabilityRows = liabilityRows.filter(r => r.code.startsWith('21') || r.subCategory === 'Jangka Pendek');
+  const currentLiabilityRows = liabilityRows.filter(
+    r => r.code.startsWith('2-10') || r.code.startsWith('21') || r.subCategory.toLowerCase().includes('jangka pendek')
+  );
   const longTermLiabilityRows = liabilityRows.filter(r => !currentLiabilityRows.includes(r));
   const totalCurrentLiabilities = currentLiabilityRows.reduce((s, r) => s + r.balance, 0);
   const totalLongTermLiabilities = longTermLiabilityRows.reduce((s, r) => s + r.balance, 0);
@@ -998,11 +1009,11 @@ export function buildCashFlowStatement({
   });
 
   // Perubahan modal kerja
-  const arAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('piutang') || a.code.startsWith('1120')));
-  const invAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('persediaan') || a.code.startsWith('1130')));
+  const arAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('piutang usaha') || a.code.startsWith('1-1003') || a.code.startsWith('1120')));
+  const invAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('persediaan') || a.name.toLowerCase().includes('perlengkapan') || a.code.startsWith('1-1006') || a.code.startsWith('1130')));
   const prepaidAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('dibayar dimuka') || a.name.toLowerCase().includes('prepaid')));
-  const apAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2101')));
-  const accruedAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('akrual') || a.name.toLowerCase().includes('terutang') || a.code.startsWith('2102')));
+  const apAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('hutang usaha') || a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2-1001') || a.code.startsWith('2101')));
+  const accruedAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('akrual') || a.name.toLowerCase().includes('terutang') || a.name.toLowerCase().includes('masih harus dibayar') || a.code.startsWith('2-1005') || a.code.startsWith('2102')));
 
   const calcChange = (accounts, priorDt, curDt, isAsset) => {
     let priorSum = 0;
@@ -1124,9 +1135,9 @@ export function calculateFinancialRatios({
 
   // Komponen neraca
   const { totalCurrentAssets, totalCurrentLiabilities, totalAssets, totalLiabilities, totalEquity } = bs;
-  const persediaanAcc = coaList.filter(a => a.name.toLowerCase().includes('persediaan') || a.code.startsWith('1130'));
+  const persediaanAcc = coaList.filter(a => a.name.toLowerCase().includes('persediaan') || a.name.toLowerCase().includes('perlengkapan') || a.code.startsWith('1-1006') || a.code.startsWith('1130'));
   const prepaidAcc = coaList.filter(a => a.name.toLowerCase().includes('dibayar dimuka') || a.name.toLowerCase().includes('prepaid'));
-  const kasAcc = coaList.filter(a => a.code.startsWith('1101') || a.code.startsWith('1102') || a.name.toLowerCase().includes('kas'));
+  const kasAcc = coaList.filter(a => a.code.startsWith('1-1001') || a.code.startsWith('1-1002') || a.code.startsWith('1101') || a.code.startsWith('1102') || a.name.toLowerCase() === 'kas' || a.name.toLowerCase() === 'bank' || a.name.toLowerCase().includes('kas ') || a.name.toLowerCase().includes('bank '));
 
   const endBal = (accs, dt) => accs.reduce((s, acc) => {
     const net = getAccountNetBalance(acc, effective, dt);
@@ -1138,10 +1149,10 @@ export function calculateFinancialRatios({
   const prepaid = endBal(prepaidAcc, endDate);
   const cash = endBal(kasAcc, endDate);
 
-  const ar = endBal(coaList.filter(a => a.name.toLowerCase().includes('piutang') || a.code.startsWith('112')), endDate);
-  const arPrior = endBal(coaList.filter(a => a.name.toLowerCase().includes('piutang') || a.code.startsWith('112')), priorEndDate || endDate);
-  const ap = endBal(coaList.filter(a => a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2101')), endDate);
-  const apPrior = endBal(coaList.filter(a => a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2101')), priorEndDate || endDate);
+  const ar = endBal(coaList.filter(a => a.name.toLowerCase().includes('piutang usaha') || a.code.startsWith('1-1003') || a.code.startsWith('112')), endDate);
+  const arPrior = endBal(coaList.filter(a => a.name.toLowerCase().includes('piutang usaha') || a.code.startsWith('1-1003') || a.code.startsWith('112')), priorEndDate || endDate);
+  const ap = endBal(coaList.filter(a => a.name.toLowerCase().includes('hutang usaha') || a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2-1001') || a.code.startsWith('2101')), endDate);
+  const apPrior = endBal(coaList.filter(a => a.name.toLowerCase().includes('hutang usaha') || a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2-1001') || a.code.startsWith('2101')), priorEndDate || endDate);
 
   // Rata-rata aset & ekuitas
   const avgTotalAssets = averageBalance(bsPrior.totalAssets, totalAssets);

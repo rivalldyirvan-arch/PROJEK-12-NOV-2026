@@ -33,43 +33,48 @@ import {
   BookOpen,
   MoreHorizontal,
   Eye,
-  Download as DownloadIcon
+  Download as DownloadIcon,
+  Tag,
+  ArrowDownRight,
+  QrCode,
+  Info
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo, TAX_TYPES, calculateTax } from '../lib/taxRules';
-import { savePurchaseRequest, deletePurchaseRequest, saveVendor, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry } from '../lib/databaseService';
+import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
 import SearchableSelect from '../components/SearchableSelect';
+import { COMMON_UNITS, PRODUCT_CATEGORIES } from './ProductModule';
 
 export const PPH_COA_MAP = {
   'PPh 23': { 
     name: 'PPh Pasal 23 (Jasa & Sewa)', 
-    coaCode: '2113', 
-    coaName: 'Hutang Pajak - PPh 23 Jasa/Sewa',
+    coaCode: '2-1011', 
+    coaName: 'Hutang Pajak PPh 23',
     defaultRate: 2.0 
   },
   'PPh 21': { 
     name: 'PPh Pasal 21 (Tenaga Ahli/Karyawan)', 
-    coaCode: '2111', 
-    coaName: 'Hutang Pajak - PPh 21 Karyawan/Ahli',
+    coaCode: '2-1010', 
+    coaName: 'Hutang Pajak PPh 21',
     defaultRate: 2.5 
   },
   'PPh 22': { 
     name: 'PPh Pasal 22 (Pengadaan Barang/BUMN)', 
-    coaCode: '2112', 
-    coaName: 'Hutang Pajak - PPh 22 Pengadaan',
+    coaCode: '2-1006', 
+    coaName: 'Hutang Lain-lain (PPh 22)',
     defaultRate: 1.5 
   },
   'PPh 25': { 
     name: 'PPh Pasal 25 (Angsuran Pajak)', 
-    coaCode: '2116', 
-    coaName: 'Hutang Pajak - PPh 25 Angsuran',
+    coaCode: '2-1006', 
+    coaName: 'Hutang Lain-lain (PPh 25)',
     defaultRate: 0.75 
   },
   'PPh 4(2)': { 
     name: 'PPh Pasal 4 Ayat (2) Final', 
-    coaCode: '2114', 
-    coaName: 'Hutang Pajak - PPh 4 Ayat (2) Final',
+    coaCode: '2-1006', 
+    coaName: 'Hutang Lain-lain (PPh 4(2) Final)',
     defaultRate: 10.0 
   }
 };
@@ -120,8 +125,8 @@ export default function PurchaseModule({
     paymentDate: new Date().toISOString().slice(0, 10),
     referenceNo: '',
     paymentMethod: 'Bank',
-    kasCode: '1101',
-    bankCode: '1102',
+    kasCode: '1-1001',
+    bankCode: '1-1002',
     useExactAmount: true,
     actualPaidInput: '',
     depositToUseInput: '',
@@ -164,6 +169,48 @@ export default function PurchaseModule({
     notes: ''
   });
 
+  // New Product Registration State (from "Pilih Produk" dropdown)
+  const [isNewProductModalOpen, setIsNewProductModalOpen] = useState(false);
+  const [newProductTargetIndex, setNewProductTargetIndex] = useState(null);
+  const [isSavingNewProduct, setIsSavingNewProduct] = useState(false);
+  const [lastCreatedProducts, setLastCreatedProducts] = useState([]);
+  const [newProductData, setNewProductData] = useState({
+    code: '',
+    barcode: '',
+    name: '',
+    description: '',
+    unit: 'Pcs',
+    category: 'Alat Tulis Kantor (ATK)',
+    productType: 'Barang',
+    isPurchased: true,
+    purchasePrice: 0,
+    purchaseAccountCode: '6-1006',
+    purchaseTaxType: 11,
+    isSold: false,
+    sellingPrice: 0,
+    salesAccountCode: '4-1011',
+    salesTaxType: 11,
+    isActive: true
+  });
+
+  const mergedProductList = useMemo(() => {
+    const map = new Map();
+    productList.forEach(p => map.set(p.id, p));
+    lastCreatedProducts.forEach(p => {
+      if (!map.has(p.id)) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  }, [productList, lastCreatedProducts]);
+
+  const purchaseCoaAccounts = useMemo(() => {
+    return coaList.filter(a =>
+      a.category === 'Expense' ||
+      a.category === 'Asset' ||
+      a.category === 'COGS' ||
+      a.category === 'Other Expense'
+    );
+  }, [coaList]);
+
   // Form State
   const [formData, setFormData] = useState({
     requestNumber: '',
@@ -188,10 +235,10 @@ export default function PurchaseModule({
     totalPayable: 0,
     grandTotal: 0,
     status: 'Menunggu Persetujuan',
-    coaDebitAccount: '6105',
-    coaCreditAccount: '2101',
+    coaDebitAccount: '6-1006',
+    coaCreditAccount: '2-1001',
     items: [
-      { id: 'item-1', productId: '', description: '', coaId: '6105', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
+      { id: 'item-1', productId: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
     ]
   });
 
@@ -238,10 +285,10 @@ export default function PurchaseModule({
       totalPayable: 0,
       grandTotal: 0,
       status: 'Menunggu Persetujuan',
-      coaDebitAccount: '6105',
-      coaCreditAccount: '2101',
+      coaDebitAccount: '6-1006',
+      coaCreditAccount: '2-1001',
       items: [
-        { id: 'item-1', productId: '', description: '', coaId: '6105', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
+        { id: 'item-1', productId: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
       ]
     });
     setIsModalOpen(true);
@@ -377,14 +424,16 @@ export default function PurchaseModule({
       return;
     }
 
-    const prod = productList.find(p => p.id === productId);
+    const prod = mergedProductList.find(p => p.id === productId);
     if (prod) {
       item.productId = prod.id;
       item.description = prod.name;
+      item.productType = prod.productType || 'Barang';
+      item.category = prod.category || '';
       item.unit = prod.unit || item.unit || 'Unit';
       item.unitPrice = Number(prod.purchasePrice) || 0;
       item.taxRate = Number(prod.purchaseTaxType) || 0;
-      item.coaId = prod.purchaseAccountCode || formData.coaDebitAccount || '6105';
+      item.coaId = prod.purchaseAccountCode || '6105';
       item.subtotal = (Number(item.qty) || 1) * item.unitPrice;
     }
 
@@ -408,7 +457,7 @@ export default function PurchaseModule({
   const handleAddItem = () => {
     const newItems = [
       ...formData.items,
-      { id: `item-${Date.now()}`, productId: '', description: '', coaId: formData.coaDebitAccount || '6105', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
+      { id: `item-${Date.now()}`, productId: '', description: '', coaId: '6105', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
     ];
     setFormData({ ...formData, items: newItems });
   };
@@ -533,6 +582,120 @@ export default function PurchaseModule({
     }
   };
 
+  // New Product Modal Handlers (from "Pilih Produk" dropdown inside Purchase Request form)
+  const handleOpenNewProductModal = (targetIndex) => {
+    const nextNum = String(mergedProductList.length + 1).padStart(3, '0');
+    setNewProductTargetIndex(targetIndex);
+    setNewProductData({
+      code: `PRD-${nextNum}`,
+      barcode: '',
+      name: '',
+      description: '',
+      unit: 'Pcs',
+      category: 'Alat Tulis Kantor (ATK)',
+      productType: 'Barang',
+      isPurchased: true,
+      purchasePrice: 0,
+      purchaseAccountCode: purchaseCoaAccounts[0]?.code || '6105',
+      purchaseTaxType: 11,
+      isSold: false,
+      sellingPrice: 0,
+      salesAccountCode: '4-41100',
+      salesTaxType: 11,
+      isActive: true
+    });
+    setIsNewProductModalOpen(true);
+  };
+
+  const handleCloseNewProductModal = () => {
+    setIsNewProductModalOpen(false);
+    setNewProductTargetIndex(null);
+  };
+
+  const handleSaveNewProduct = async (e) => {
+    e.preventDefault();
+    if (!newProductData.name.trim()) {
+      showToast?.('Nama Produk wajib diisi!', 'error');
+      return;
+    }
+    if (!newProductData.code.trim()) {
+      showToast?.('Kode Produk / SKU wajib diisi!', 'error');
+      return;
+    }
+    if (!newProductData.unit.trim()) {
+      showToast?.('Satuan Unit wajib diisi!', 'error');
+      return;
+    }
+    if (!newProductData.purchaseAccountCode) {
+      showToast?.('Akun Pembelian (COA Debit) wajib dipilih!', 'error');
+      return;
+    }
+
+    setIsSavingNewProduct(true);
+    try {
+      const productToSave = {
+        ...newProductData,
+        id: `prod-${Date.now()}`,
+        code: newProductData.code.trim(),
+        name: newProductData.name.trim(),
+        unit: newProductData.unit.trim(),
+        isPurchased: true,
+        purchasePrice: Number(newProductData.purchasePrice) || 0,
+        purchaseTaxType: Number(newProductData.purchaseTaxType) || 0,
+        sellingPrice: Number(newProductData.sellingPrice) || 0,
+        salesTaxType: Number(newProductData.salesTaxType) || 0,
+        isActive: newProductData.isActive !== false
+      };
+
+      const savedProd = await saveProduct(productToSave);
+      setLastCreatedProducts(prev => [savedProd, ...prev.filter(p => p.id !== savedProd.id)]);
+
+      if (onRefresh) {
+        await onRefresh();
+      }
+
+      // Auto-select the newly created product on the target row without closing PR modal
+      if (newProductTargetIndex !== null && formData.items[newProductTargetIndex]) {
+        const newItems = [...formData.items];
+        const targetItem = { ...newItems[newProductTargetIndex] };
+        targetItem.productId = savedProd.id;
+        targetItem.description = savedProd.name;
+        targetItem.productType = savedProd.productType || 'Barang';
+        targetItem.category = savedProd.category || '';
+        targetItem.unit = savedProd.unit || 'Pcs';
+        targetItem.unitPrice = Number(savedProd.purchasePrice) || 0;
+        targetItem.taxRate = Number(savedProd.purchaseTaxType) || 0;
+        targetItem.coaId = savedProd.purchaseAccountCode || '6105';
+        targetItem.subtotal = (Number(targetItem.qty) || 1) * targetItem.unitPrice;
+        newItems[newProductTargetIndex] = targetItem;
+
+        const calculated = recalculateTotals(
+          newItems,
+          formData.discount,
+          formData.hasPph,
+          formData.pphType,
+          formData.pphRate,
+          formData.vendorId
+        );
+
+        setFormData(prev => ({
+          ...prev,
+          items: newItems,
+          ...calculated
+        }));
+      }
+
+      showToast?.(`Produk "${savedProd.name}" berhasil disimpan ke Master Produk & Jasa dan langsung dipilih!`, 'success');
+      setIsNewProductModalOpen(false);
+      setNewProductTargetIndex(null);
+    } catch (err) {
+      console.error('Error saving new product from purchase modal:', err);
+      showToast?.('Gagal menyimpan produk baru: ' + (err.message || 'Error'), 'error');
+    } finally {
+      setIsSavingNewProduct(false);
+    }
+  };
+
   const handleVendorSelect = (vId) => {
     if (vId === '__NEW_VENDOR__') {
       handleOpenNewVendorModal();
@@ -606,20 +769,18 @@ export default function PurchaseModule({
 
   // Master Kas & Bank List from COA
   const kasAccounts = useMemo(() => {
-    const list = coaList.filter(a => a.subCategory === 'Kas & Bank' && a.name.toLowerCase().includes('kas'));
+    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1001' || a.name.toLowerCase().includes('kas')));
     if (list.length > 0) return list;
     return [
-      { id: '1101', code: '1101', name: 'Kas Kecil (Petty Cash)', balance: 15000000 },
-      { id: '1104', code: '1104', name: 'Kas Besar (Main Cash)', balance: 45000000 }
+      { id: '1-1001', code: '1-1001', name: 'Kas', balance: 0 }
     ];
   }, [coaList]);
 
   const bankAccounts = useMemo(() => {
-    const list = coaList.filter(a => a.subCategory === 'Kas & Bank' && !a.name.toLowerCase().includes('kas'));
+    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1002' || a.name.toLowerCase().includes('bank')));
     if (list.length > 0) return list;
     return [
-      { id: '1102', code: '1102', name: 'Bank BCA Operasional', balance: 350000000 },
-      { id: '1103', code: '1103', name: 'Bank Mandiri Payroll & Tax', balance: 185000000 }
+      { id: '1-1002', code: '1-1002', name: 'Bank', balance: 0 }
     ];
   }, [coaList]);
 
@@ -861,6 +1022,34 @@ export default function PurchaseModule({
     }
   };
 
+  const postApprovalJournal = async (prObj, postedBy) => {
+    try {
+      const approvalEntries = buildApprovalJournalEntries(prObj);
+      const totalDebit = approvalEntries.filter(e => e.type === 'Debit').reduce((s, e) => s + e.amount, 0);
+      const totalCredit = approvalEntries.filter(e => e.type === 'Kredit').reduce((s, e) => s + e.amount, 0);
+      if (totalDebit === 0 && totalCredit === 0) return;
+      await saveJournalEntry({
+        sourceModule: 'Pembelian',
+        referenceId: prObj.id,
+        referenceNo: prObj.requestNumber,
+        entryDate: prObj.requestDate || new Date().toISOString().slice(0, 10),
+        description: `Pengakuan Hutang Pengadaan: ${prObj.title} (${prObj.vendorName})`,
+        totalDebit,
+        totalCredit,
+        postedBy: postedBy || 'Sistem',
+        lines: approvalEntries.map(e => ({
+          accountCode: e.coaCode,
+          accountName: e.coaName,
+          description: e.description,
+          debit: e.type === 'Debit' ? e.amount : 0,
+          credit: e.type === 'Kredit' ? e.amount : 0
+        }))
+      });
+    } catch (err) {
+      console.warn('Gagal memposting jurnal pengakuan hutang pengadaan:', err);
+    }
+  };
+
   // Status Action (Approve, Reject, Pay)
   const handleUpdateStatus = async (pr, newStatus) => {
     const approvalDate = newStatus === 'Disetujui' ? new Date().toISOString() : pr.approvalDate;
@@ -875,30 +1064,7 @@ export default function PurchaseModule({
 
     // Ketentuan: Diakui sebagai hutang dan masuk ke pembukuan/jurnal ke akun masing-masing ketika statusnya sudah Disetujui
     if (newStatus === 'Disetujui') {
-      try {
-        const approvalEntries = buildApprovalJournalEntries(updated);
-        const totalDebit = approvalEntries.filter(e => e.type === 'Debit').reduce((s, e) => s + e.amount, 0);
-        const totalCredit = approvalEntries.filter(e => e.type === 'Kredit').reduce((s, e) => s + e.amount, 0);
-        await saveJournalEntry({
-          sourceModule: 'Pembelian',
-          referenceId: updated.id,
-          referenceNo: updated.requestNumber,
-          entryDate: updated.requestDate || new Date().toISOString().slice(0, 10),
-          description: `Pengakuan Hutang Pengadaan: ${updated.title} (${updated.vendorName})`,
-          totalDebit,
-          totalCredit,
-          postedBy: approvedBy,
-          lines: approvalEntries.map(e => ({
-            accountCode: e.coaCode,
-            accountName: e.coaName,
-            description: e.description,
-            debit: e.type === 'Debit' ? e.amount : 0,
-            credit: e.type === 'Kredit' ? e.amount : 0
-          }))
-        });
-      } catch (err) {
-        console.warn('Gagal memposting jurnal pengakuan hutang pengadaan:', err);
-      }
+      await postApprovalJournal(updated, approvedBy);
     }
 
     showToast?.(`Pengajuan ${pr.requestNumber} status diubah ke ${newStatus}`, 'success');
@@ -952,18 +1118,30 @@ export default function PurchaseModule({
   // 1. Jurnal Pengakuan Tagihan / Akrual Hutang Usaha (Saat Disetujui)
   const buildApprovalJournalEntries = (pr) => {
     const entries = [];
-    const dpp = Number(pr.dpp) || Number(pr.subtotal) || 0;
+    const rawSubtotal = Number(pr.subtotal) || 0;
+    const dpp = pr.dpp !== undefined && pr.dpp !== null ? Number(pr.dpp) : rawSubtotal;
     const ppnAmount = Number(pr.ppnAmount) || 0;
     const grossPayable = dpp + ppnAmount;
     const vendor = vendorList.find(v => v.id === pr.vendorId);
 
-    // 1. Debit: Beban / Aset per line-item
-    if (pr.items && pr.items.length > 0) {
-      pr.items.forEach((item, idx) => {
+    // 1. Debit: Beban / Aset per line-item berdasarkan DPP (pro-rata jika ada diskon agar Total Debit = DPP)
+    const activeItems = (pr.items || []).filter(it => (Number(it.subtotal) || 0) > 0);
+    if (activeItems.length > 0 && dpp > 0) {
+      const itemsSum = activeItems.reduce((s, it) => s + (Number(it.subtotal) || 0), 0);
+      const ratio = itemsSum > 0 ? dpp / itemsSum : 1;
+      let allocatedDpp = 0;
+
+      activeItems.forEach((item, idx) => {
         const sub = Number(item.subtotal) || 0;
-        if (sub === 0) return;
-        const coaAccount = coaList.find(c => c.code === item.coaId) || {
-          code: item.coaId || pr.coaDebitAccount || '6105',
+        const isLast = idx === activeItems.length - 1;
+        const itemDpp = isLast ? Math.max(0, dpp - allocatedDpp) : Math.round(sub * ratio);
+        allocatedDpp += itemDpp;
+        if (itemDpp === 0) return;
+
+        const linkedProd = mergedProductList.find(p => p.id === item.productId);
+        const resolvedCoaCode = item.coaId || linkedProd?.purchaseAccountCode || pr.coaDebitAccount || '6105';
+        const coaAccount = coaList.find(c => c.code === resolvedCoaCode) || {
+          code: resolvedCoaCode,
           name: item.description || 'Beban Pengadaan'
         };
         entries.push({
@@ -972,10 +1150,10 @@ export default function PurchaseModule({
           coaCode: coaAccount.code,
           coaName: coaAccount.name || item.description || `Item ${idx + 1}`,
           description: item.description || pr.title,
-          amount: sub
+          amount: itemDpp
         });
       });
-    } else {
+    } else if (dpp > 0) {
       const debitCoa = coaList.find(c => c.code === pr.coaDebitAccount) || {
         code: pr.coaDebitAccount || '6105',
         name: 'Beban Pengadaan'
@@ -990,22 +1168,29 @@ export default function PurchaseModule({
       });
     }
 
-    // 2. Debit: PPN Masukan (COA 1601) jika ada nilai PPN
+    // 2. Debit: PPN Masukan / Biaya Dibayar Dimuka jika ada nilai PPN
     if (ppnAmount > 0) {
+      const ppnCoa =
+        coaList.find(c => c.code === '1153') ||
+        coaList.find(c => c.code === '1601') ||
+        coaList.find(c => c.name?.toLowerCase().includes('ppn masukan')) ||
+        coaList.find(c => c.code === '1-1007') ||
+        { code: '1-1007', name: 'Biaya Dibayar Dimuka' };
+
       entries.push({
         no: entries.length + 1,
         type: 'Debit',
-        coaCode: '1601',
-        coaName: 'PPN Masukan (Pajak Masukan)',
+        coaCode: ppnCoa.code,
+        coaName: ppnCoa.name,
         description: `PPN Masukan (${pr.ppnRate || 11}%) atas ${pr.title}`,
         amount: ppnAmount
       });
     }
 
-    // 3. Kredit: Hutang Usaha (COA 2101) dicatat bruto (DPP + PPN) sebelum pemotongan PPh
-    const apCoa = coaList.find(c => c.code === (pr.coaCreditAccount || '2101')) || {
-      code: '2101',
-      name: 'Hutang Usaha (AP)'
+    // 3. Kredit: Hutang Usaha (COA 2-1001) dicatat bruto (DPP + PPN) sebelum pemotongan PPh
+    const apCoa = coaList.find(c => c.code === '2-1001' || c.code === '2101') || {
+      code: '2-1001',
+      name: 'Hutang Usaha (Vendor)'
     };
     entries.push({
       no: entries.length + 1,
@@ -1090,12 +1275,18 @@ export default function PurchaseModule({
       return;
     }
 
+    const firstItemCoa = formData.items?.[0]?.coaId || '6-1006';
     const payload = {
       ...formData,
-      id: editingPR ? editingPR.id : `pr-${Date.now()}`
+      id: editingPR ? editingPR.id : `pr-${Date.now()}`,
+      coaDebitAccount: firstItemCoa,
+      coaCreditAccount: '2-1001'
     };
 
-    await savePurchaseRequest(payload);
+    const saved = await savePurchaseRequest(payload);
+    if (saved.status === 'Disetujui' && editingPR?.status !== 'Disetujui') {
+      await postApprovalJournal(saved, currentUser?.fullName || saved.requesterName || 'Sistem');
+    }
     showToast?.(`Pengajuan ${formData.requestNumber} berhasil disimpan`, 'success');
     setIsModalOpen(false);
     onRefresh();
@@ -1622,25 +1813,36 @@ export default function PurchaseModule({
                   {formData.items.map((item, index) => (
                     <div key={item.id || index} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                       {/* 1. Searchable Dropdown Produk */}
-                      <div className="md:col-span-3">
+                      <div className="md:col-span-3 space-y-1">
                         <SearchableSelect
                           value={item.productId || ''}
                           onChange={(val) => handleProductSelect(index, val)}
-                          options={[
-                            { value: 'custom', label: '-- Input Manual / Non-Katalog --', code: 'MANUAL', subtitle: 'Ketik deskripsi manual' },
-                            ...productList.map(p => ({
+                          options={mergedProductList
+                            .filter(p => p.isActive !== false)
+                            .map(p => ({
                               value: p.id,
                               label: p.name,
                               code: p.code,
                               subtitle: `${p.category || 'Umum'} • ${p.unit} • ${formatRupiah(p.purchasePrice)}`,
                               badge: p.productType,
                               extraSearch: `${p.barcode || ''} ${p.unit || ''}`
-                            }))
-                          ]}
-                          placeholder="Pilih Produk..."
+                            }))}
+                          placeholder="Pilih Produk / Jasa..."
                           searchPlaceholder="Cari nama atau SKU..."
                           size="sm"
+                          actionPosition="bottom"
+                          actionOption={{
+                            label: '➕ Tambah Produk / Jasa Baru',
+                            onSelect: () => handleOpenNewProductModal(index)
+                          }}
                         />
+                        <div className="text-[10px] text-emerald-700 font-medium px-1 truncate">
+                          {item.productType ? `${item.productType} • ` : ''}
+                          {item.category ? `${item.category} • ` : ''}
+                          COA Debit: <span className="font-mono font-bold">{item.coaId || '6105'}</span>
+                          {' — '}
+                          {coaList.find(c => c.code === (item.coaId || '6105'))?.name || 'Beban Pengadaan'}
+                        </div>
                       </div>
 
                       {/* 2. Deskripsi Item */}
@@ -1846,43 +2048,31 @@ export default function PurchaseModule({
                     )}
                   </div>
 
-                  {/* COA Accounts Integration */}
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Akun Debet Utama (Beban / Aset)
-                      </label>
-                      <SearchableSelect
-                        value={formData.coaDebitAccount}
-                        onChange={(val) => setFormData({ ...formData, coaDebitAccount: val })}
-                        options={coaList.filter(a => a.category === 'Expense' || a.category === 'Asset').map(a => ({
-                          value: a.code,
-                          label: a.name,
-                          code: a.code,
-                          subtitle: a.category
-                        }))}
-                        placeholder="Pilih Akun Debet..."
-                        searchPlaceholder="Cari nama atau kode akun..."
-                        size="sm"
-                      />
+                  {/* Automatic COA Accounts Info (Derived from Product & Tax) */}
+                  <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]">
+                    <div className="font-bold text-slate-700 flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Koneksi Akun COA Otomatis (Jurnal Akrual Hutang)</span>
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Akun Kredit Utama (Hutang Usaha)
-                      </label>
-                      <SearchableSelect
-                        value={formData.coaCreditAccount}
-                        onChange={(val) => setFormData({ ...formData, coaCreditAccount: val })}
-                        options={coaList.filter(a => a.category === 'Liability' || a.subCategory === 'Kas & Bank').map(a => ({
-                          value: a.code,
-                          label: a.name,
-                          code: a.code,
-                          subtitle: a.subCategory || a.category
-                        }))}
-                        placeholder="Pilih Akun Kredit..."
-                        searchPlaceholder="Cari nama atau kode akun..."
-                        size="sm"
-                      />
+                    <div className="grid grid-cols-1 gap-1 text-slate-600">
+                      <div className="flex justify-between gap-2">
+                        <span>Debit Produk/Jasa (DPP):</span>
+                        <span className="font-mono font-semibold text-emerald-700 text-right">
+                          {Array.from(new Set((formData.items || []).map(it => it.coaId || '6105'))).join(', ')} (dari Produk)
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span>Debit Pajak PPN Masukan:</span>
+                        <span className="font-mono font-semibold text-blue-700 text-right">
+                          {(coaList.find(c => c.code === '1153') || coaList.find(c => c.code === '1601') || coaList.find(c => c.code === '1-1007'))?.code || '1-1007'} - {(coaList.find(c => c.code === '1153') || coaList.find(c => c.code === '1601') || coaList.find(c => c.code === '1-1007'))?.name || 'Biaya Dibayar Dimuka'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span>Kredit Hutang Usaha:</span>
+                        <span className="font-mono font-semibold text-rose-700 text-right">
+                          2-1001 - Hutang Usaha (Vendor) (Otomatis)
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3074,6 +3264,233 @@ export default function PurchaseModule({
           </div>
         );
       })()}
+
+      {/* Modal Daftarkan Produk & Jasa Baru (tanpa menutup Form Pengajuan Pembelian) */}
+      {isNewProductModalOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="p-4 md:p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
+                  <Package className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-800">
+                    Daftarkan Produk & Jasa Baru
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Tersimpan otomatis ke Master Produk & Jasa dan langsung dipilih pada Form Pengajuan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseNewProductModal}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSaveNewProduct} className="p-4 md:p-6 space-y-5">
+              {/* Section 1: Informasi Produk */}
+              <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3.5">
+                <div className="flex items-center gap-2 border-b border-slate-200/80 pb-2">
+                  <Tag className="w-4 h-4 text-emerald-600" />
+                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    1. Informasi Produk & Jasa
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div className="md:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Nama Produk / Jasa *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Kertas HVS A4 80gr / Jasa Konsultan Pajak"
+                      value={newProductData.name}
+                      onChange={(e) => setNewProductData({ ...newProductData, name: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Tipe Produk *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setNewProductData({ ...newProductData, productType: 'Barang' })}
+                        className={`py-2 px-2.5 text-xs font-bold rounded-lg border flex items-center justify-center gap-1 transition cursor-pointer ${
+                          newProductData.productType === 'Barang'
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Package className="w-3.5 h-3.5" />
+                        <span>Barang</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNewProductData({ ...newProductData, productType: 'Jasa' })}
+                        className={`py-2 px-2.5 text-xs font-bold rounded-lg border flex items-center justify-center gap-1 transition cursor-pointer ${
+                          newProductData.productType === 'Jasa'
+                            ? 'bg-purple-600 text-white border-purple-600'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        <span>Jasa</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Kode / SKU *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newProductData.code}
+                      onChange={(e) => setNewProductData({ ...newProductData, code: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Satuan Unit *
+                    </label>
+                    <input
+                      type="text"
+                      list="pr-unit-options"
+                      required
+                      value={newProductData.unit}
+                      onChange={(e) => setNewProductData({ ...newProductData, unit: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
+                    />
+                    <datalist id="pr-unit-options">
+                      {COMMON_UNITS.map(u => <option key={u} value={u} />)}
+                    </datalist>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Kategori Produk
+                    </label>
+                    <input
+                      type="text"
+                      list="pr-category-options"
+                      value={newProductData.category}
+                      onChange={(e) => setNewProductData({ ...newProductData, category: e.target.value })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <datalist id="pr-category-options">
+                      {PRODUCT_CATEGORIES.map(c => <option key={c} value={c} />)}
+                    </datalist>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Harga Beli & Koneksi COA Debit */}
+              <div className="bg-emerald-50/40 p-4 rounded-xl border border-emerald-200 space-y-3.5">
+                <div className="flex items-center gap-2 border-b border-emerald-200/80 pb-2">
+                  <ArrowDownRight className="w-4 h-4 text-emerald-700" />
+                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    2. Harga Beli & Akun COA Debit Pembelian
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Default Harga (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="0"
+                      value={newProductData.purchasePrice}
+                      onChange={(e) => setNewProductData({ ...newProductData, purchasePrice: Number(e.target.value) || 0 })}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono font-bold text-right"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Akun COA Debit *
+                    </label>
+                    <SearchableSelect
+                      required
+                      value={newProductData.purchaseAccountCode}
+                      onChange={(val) => setNewProductData({ ...newProductData, purchaseAccountCode: val })}
+                      options={purchaseCoaAccounts.map(a => ({
+                        value: a.code,
+                        label: a.name,
+                        code: a.code,
+                        subtitle: `${a.category} • Saldo: ${formatRupiah(a.balance)}`
+                      }))}
+                      placeholder="Pilih Akun Beban / Aset..."
+                      searchPlaceholder="Cari nama atau kode akun..."
+                      size="sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Pajak Beli (PPN)
+                    </label>
+                    <select
+                      value={newProductData.purchaseTaxType}
+                      onChange={(e) => setNewProductData({ ...newProductData, purchaseTaxType: Number(e.target.value) })}
+                      className="w-full px-2.5 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                    >
+                      <option value={0}>Bebas Pajak (Tanpa PPN 0%)</option>
+                      <option value={1.1}>PPN 1.1% (Tarif Tertentu)</option>
+                      <option value={11}>PPN 11% (PPN Standar)</option>
+                      <option value={12}>PPN 12% (PPN Terkini)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={newProductData.isActive !== false}
+                    onChange={(e) => setNewProductData({ ...newProductData, isActive: e.target.checked })}
+                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 cursor-pointer"
+                  />
+                  <span className="text-xs font-semibold text-slate-700">
+                    Status Aktif (Produk/Jasa tampil di pilihan Form Pengajuan)
+                  </span>
+                </label>
+              </div>
+
+              {/* Footer */}
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCloseNewProductModal}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingNewProduct}
+                  className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition shadow-xs cursor-pointer"
+                >
+                  {isSavingNewProduct ? 'Menyimpan...' : 'Simpan Produk'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );
