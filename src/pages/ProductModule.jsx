@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   Package, 
   Plus, 
@@ -32,6 +32,7 @@ import { formatRupiah } from '../lib/taxRules';
 import { saveProduct, deleteProduct } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
 import SearchableSelect from '../components/SearchableSelect';
+import HierarchicalCoaSelect from '../components/HierarchicalCoaSelect';
 
 export const COMMON_UNITS = [
   'Pcs', 'Unit', 'Kg', 'Gram', 'Rim', 'Dus', 'Box', 'Paket', 'Set',
@@ -107,6 +108,16 @@ export default function ProductModule({
   // File input ref
   const fileInputRef = useRef(null);
 
+  // Lock background page scroll when Product modal is open (prevent double scrollbar)
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isModalOpen]);
+
   // Filtered COA Options
   const purchaseCoaAccounts = useMemo(() => {
     return coaList.filter(a =>
@@ -160,8 +171,13 @@ export default function ProductModule({
 
   // Open Create Modal
   const handleOpenCreate = () => {
-    // Generate code suggestion
-    const nextNum = String(productList.length + 1).padStart(3, '0');
+    // Generate unique PRD-XXX code based on max existing PRD number
+    const prdNums = productList
+      .map(p => {
+        const m = String(p.code || '').match(/^PRD-(\d+)$/i);
+        return m ? parseInt(m[1], 10) : 0;
+      });
+    const nextNum = String(Math.max(productList.length, ...prdNums, 0) + 1).padStart(3, '0');
     setFormData({
       ...INITIAL_FORM_STATE,
       id: `prod-${Date.now()}`,
@@ -253,7 +269,7 @@ export default function ProductModule({
       }
     } catch (err) {
       console.error('Error saving product:', err);
-      showToast?.('Gagal menyimpan data produk', 'error');
+      showToast?.(err?.message || 'Gagal menyimpan data produk', 'error');
     } finally {
       setIsSaving(false);
       setSaveActionDropdown(false);
@@ -506,7 +522,8 @@ export default function ProductModule({
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px] tracking-wider">
                   <th className="py-3 px-4 w-12 text-center">No</th>
-                  <th className="py-3 px-4">Produk & SKU</th>
+                  <th className="py-3 px-4 w-36">Kode / No. Produk</th>
+                  <th className="py-3 px-4">Nama Produk & Jasa</th>
                   <th className="py-3 px-4">Tipe & Kategori</th>
                   <th className="py-3 px-4">Satuan</th>
                   <th className="py-3 px-4">Harga Beli (Pengadaan)</th>
@@ -524,6 +541,13 @@ export default function ProductModule({
                     <tr key={product.id || idx} className="hover:bg-slate-50/70 transition group">
                       <td className="py-3 px-4 text-center font-mono text-slate-400">
                         {idx + 1}
+                      </td>
+
+                      {/* Kode / No. Produk */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="inline-flex items-center px-2 py-1 bg-slate-100 text-slate-700 font-mono font-bold rounded-md text-[11px] border border-slate-200">
+                          {product.code}
+                        </span>
                       </td>
 
                       {/* Info Produk */}
@@ -550,13 +574,8 @@ export default function ProductModule({
                           )}
 
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-extrabold text-slate-800 hover:text-emerald-700 transition">
-                                {product.name}
-                              </span>
-                              <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 font-mono font-bold rounded text-[10px] border border-slate-200">
-                                {product.code}
-                              </span>
+                            <div className="font-extrabold text-slate-800 hover:text-emerald-700 transition">
+                              {product.name}
                             </div>
                             {product.barcode && (
                               <div className="text-[10px] text-slate-400 flex items-center gap-1 font-mono mt-0.5">
@@ -798,10 +817,10 @@ export default function ProductModule({
       {/* MODAL TAMBAH / EDIT PRODUK */}
       {/* ================================================================= */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-2 sm:p-4 overflow-hidden">
+          <div className="bg-white rounded-2xl w-[96vw] sm:w-[90vw] max-w-[1400px] h-[94vh] sm:h-[92vh] max-h-[94vh] overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 flex flex-col">
             {/* Modal Header */}
-            <div className="p-4 md:p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+            <div className="p-4 md:p-5 border-b border-slate-200 flex items-center justify-between flex-shrink-0 bg-white z-10">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
                   <Package className="w-5 h-5" />
@@ -835,14 +854,15 @@ export default function ProductModule({
               </div>
             </div>
 
-            {/* Modal Form Body */}
+            {/* Modal Form Body + Fixed Footer */}
             <form 
               onSubmit={(e) => {
                 e.preventDefault();
                 handleSaveProduct(false);
               }}
-              className="p-5 md:p-6 space-y-6 flex-1 overflow-y-auto"
+              className="flex-1 flex flex-col min-h-0 overflow-hidden"
             >
+              <div className="p-5 md:p-6 space-y-6 flex-1 overflow-y-auto min-h-0">
               {/* SECTION 1: INFORMASI PRODUK */}
               <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-200/80 pb-2.5">
@@ -1107,24 +1127,23 @@ export default function ProductModule({
 
                       <div>
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                          Akun Pembelian (COA) *
+                          Akun COA Debit (Pembelian) *
                         </label>
-                        <SearchableSelect
+                        <HierarchicalCoaSelect
                           required={formData.isPurchased}
+                          accounts={coaList}
                           value={formData.purchaseAccountCode}
-                          onChange={(val) => setFormData({ ...formData, purchaseAccountCode: val })}
-                          options={purchaseCoaAccounts.map(a => ({
-                            value: a.code,
-                            label: a.name,
-                            code: a.code,
-                            subtitle: `${a.category} • Saldo: ${formatRupiah(a.balance)}`
-                          }))}
-                          placeholder="Pilih Akun Beban / Aset..."
-                          searchPlaceholder="Cari nama atau kode akun..."
-                          size="sm"
+                          onChange={(val, meta) =>
+                            setFormData({
+                              ...formData,
+                              purchaseAccountCode: val,
+                              purchaseCoaId: meta?.coa_id || val
+                            })
+                          }
+                          placeholder="Pilih Akun COA Debit..."
                         />
                         <span className="text-[10px] text-slate-400 mt-0.5 block">
-                          COA untuk pencatatan beban/aset pembelian
+                          Kategori Akun → Sub Kategori → Nama Akun (Master COA)
                         </span>
                       </div>
 
@@ -1195,24 +1214,18 @@ export default function ProductModule({
 
                       <div>
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                          Akun Penjualan (COA) *
+                          Akun COA Kredit Penjualan *
                         </label>
-                        <SearchableSelect
+                        <HierarchicalCoaSelect
                           required={formData.isSold}
+                          dialogTitle="Pilih Akun COA Kredit Penjualan"
+                          accounts={coaList}
                           value={formData.salesAccountCode}
                           onChange={(val) => setFormData({ ...formData, salesAccountCode: val })}
-                          options={salesCoaAccounts.map(a => ({
-                            value: a.code,
-                            label: a.name,
-                            code: a.code,
-                            subtitle: `${a.subCategory || a.category}`
-                          }))}
                           placeholder="Pilih Akun Pendapatan..."
-                          searchPlaceholder="Cari nama atau kode pendapatan..."
-                          size="sm"
                         />
                         <span className="text-[10px] text-slate-400 mt-0.5 block">
-                          Contoh: 4-41100 Pendapatan Mitra
+                          Contoh: 4-1001 Pendapatan Tiket / 4-1011 Pendapatan Lain-lain
                         </span>
                       </div>
 
@@ -1239,30 +1252,25 @@ export default function ProductModule({
                         <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                           Akun Diskon Penjualan
                         </label>
-                        <SearchableSelect
+                        <HierarchicalCoaSelect
+                          dialogTitle="Pilih Akun Diskon Penjualan"
+                          accounts={coaList}
                           value={formData.discountAccountCode}
                           onChange={(val) => setFormData({ ...formData, discountAccountCode: val })}
-                          options={discountCoaAccounts.map(a => ({
-                            value: a.code,
-                            label: a.name,
-                            code: a.code,
-                            subtitle: `${a.category}`
-                          }))}
                           placeholder="Pilih Akun Diskon..."
-                          searchPlaceholder="Cari nama atau kode akun diskon..."
-                          size="sm"
                         />
                         <span className="text-[10px] text-slate-400 mt-0.5 block">
-                          Contoh: 4-40201 Unbilled Revenues
+                          Contoh: 4-1100 Diskon Penjualan
                         </span>
                       </div>
                     </div>
                   )}
                 </div>
               </div>
+              </div>
 
-              {/* SECTION 3: TOMBOL TINDAKAN & FOOTER */}
-              <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+              {/* SECTION 3: TOMBOL TINDAKAN & FOOTER (Fixed Bottom) */}
+              <div className="px-5 md:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex-shrink-0 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

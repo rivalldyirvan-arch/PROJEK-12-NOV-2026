@@ -232,9 +232,33 @@ export default function TrialBalanceModule({
               </span>
             </div>
           </div>
+          {Math.abs(tb.openDiff || 0) >= 0.01 && (
+            <div className="pl-7 text-[11px] text-rose-800">
+              • <strong>Saldo Awal COA tidak seimbang</strong> (Debit: {formatRupiah(tb.totals.openDebit)} vs Kredit: {formatRupiah(tb.totals.openCredit)}, Selisih: {formatRupiah(Math.abs(tb.openDiff))}). Periksa saldo awal di Modul COA atau jurnal periode sebelumnya.
+            </div>
+          )}
+          {Math.abs(tb.mutDiff || 0) >= 0.01 && (
+            <div className="pl-7 text-[11px] text-rose-800">
+              • <strong>Mutasi Periode tidak seimbang</strong> (Debit: {formatRupiah(tb.totals.mutDebit)} vs Kredit: {formatRupiah(tb.totals.mutCredit)}, Selisih: {formatRupiah(Math.abs(tb.mutDiff))}).
+            </div>
+          )}
+          {tb.orphanLines && tb.orphanLines.length > 0 && (
+            <div className="pl-7 text-[11px] text-rose-800 space-y-1">
+              <div className="font-bold">
+                • Ditemukan {tb.orphanLines.length} baris jurnal dengan kode COA yang tidak terdaftar di Master COA saat ini:
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5 font-mono text-[10px]">
+                {tb.orphanLines.slice(0, 8).map((ol, i) => (
+                  <li key={i}>
+                    {ol.entryNumber} ({ol.entryDate}) → Kode COA <strong>{ol.accountCode}</strong> ({ol.accountName}) — Debit {formatRupiah(ol.debit)} / Kredit {formatRupiah(ol.credit)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {tb.unbalancedJournals.length > 0 && (
             <div className="pl-7 text-[11px] text-rose-800">
-              Jurnal terdeteksi tidak seimbang:{' '}
+              • Jurnal terdeteksi tidak seimbang:{' '}
               {tb.unbalancedJournals.map(j => j.entryNumber).join(', ')}
             </div>
           )}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Navbar from './components/Navbar';
-import Sidebar from './components/Sidebar';
+import Sidebar, { ERP_MENU_LABELS } from './components/Sidebar';
 import SupabaseConfigModal from './components/SupabaseConfigModal';
 import Toast from './components/Toast';
 import Dashboard from './pages/Dashboard';
@@ -8,6 +8,7 @@ import CoaModule from './pages/CoaModule';
 import VendorModule from './pages/VendorModule';
 import PurchaseModule from './pages/PurchaseModule';
 import TaxModule from './pages/TaxModule';
+import TaxSettingsModule from './pages/TaxSettingsModule';
 import TaxCalculatorTab from './pages/TaxCalculatorTab';
 import UserModule from './pages/UserModule';
 import AssetModule from './pages/AssetModule';
@@ -21,6 +22,8 @@ import ExpenseCashBankModule from './pages/ExpenseCashBankModule';
 import AdjustingClosingModule from './pages/AdjustingClosingModule';
 import FinancialStatementsModule from './pages/FinancialStatementsModule';
 import SystemValidationModule from './pages/SystemValidationModule';
+import TourModule from './pages/TourModule';
+import TourReportsModule from './pages/TourReportsModule';
 import LoginPage from './pages/LoginPage';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { 
@@ -44,6 +47,11 @@ import {
   fetchAssetPostings,
   fetchAssetMovements,
   fetchAssetDisposals,
+  fetchTours,
+  fetchTourItineraries,
+  fetchTourBudgets,
+  fetchTourBookings,
+  fetchTaxSettings,
   testSupabaseConnection 
 } from './lib/databaseService';
 
@@ -55,6 +63,28 @@ function MainAppContent() {
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
   const [ledgerDrillDown, setLedgerDrillDown] = useState({ accountCode: '', startDate: '', endDate: '' });
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try {
+      const saved = localStorage.getItem('erp_sidebar_collapsed');
+      if (saved !== null) return saved === 'true';
+      return typeof window !== 'undefined' ? window.innerWidth >= 768 && window.innerWidth < 1024 : false;
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setIsSidebarCollapsed(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('erp_sidebar_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Core Data Lists
   const [coaList, setCoaList] = useState([]);
@@ -79,6 +109,11 @@ function MainAppContent() {
   const [assetPostingsList, setAssetPostingsList] = useState([]);
   const [assetMovementsList, setAssetMovementsList] = useState([]);
   const [assetDisposalsList, setAssetDisposalsList] = useState([]);
+  const [tourList, setTourList] = useState([]);
+  const [tourItineraries, setTourItineraries] = useState([]);
+  const [tourBudgets, setTourBudgets] = useState([]);
+  const [tourBookings, setTourBookings] = useState([]);
+  const [taxSettings, setTaxSettings] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -90,7 +125,7 @@ function MainAppContent() {
       setLoading(true);
     }
     try {
-      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, conn] = await Promise.all([
+      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, toursData, itinData, budgetData, bookingData, taxSet, conn] = await Promise.all([
         fetchCOA(),
         fetchVendors(),
         fetchProducts(),
@@ -111,6 +146,11 @@ function MainAppContent() {
         fetchAssetPostings(),
         fetchAssetMovements(),
         fetchAssetDisposals(),
+        fetchTours(),
+        fetchTourItineraries(),
+        fetchTourBudgets(),
+        fetchTourBookings(),
+        fetchTaxSettings(),
         testSupabaseConnection()
       ]);
 
@@ -134,6 +174,11 @@ function MainAppContent() {
       setAssetPostingsList(postings || []);
       setAssetMovementsList(movements || []);
       setAssetDisposalsList(disposals || []);
+      setTourList(toursData || []);
+      setTourItineraries(itinData || []);
+      setTourBudgets(budgetData || []);
+      setTourBookings(bookingData || []);
+      setTaxSettings(taxSet || null);
       setIsSupabaseActive(conn.connected);
     } catch (err) {
       console.error('Error loading data:', err);
@@ -176,28 +221,35 @@ function MainAppContent() {
     productCount: productList.length,
     pendingPrCount: purchaseRequests.filter(p => p.status === 'Menunggu Persetujuan').length,
     taxRecordsCount: taxRecords.length,
-    assetCount: assetList.length
+    assetCount: assetList.length,
+    tourCount: tourList.length
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
-      {/* Top Navbar */}
-      <Navbar 
+    <div className="h-screen w-screen overflow-hidden bg-slate-100 flex font-sans">
+      {/* Fixed Left Sidebar (Expand / Collapse / Mobile Drawer) */}
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
         onOpenSupabaseModal={() => setIsSupabaseModalOpen(true)}
-        isSupabaseActive={isSupabaseActive}
+        stats={stats}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
 
-      <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
-        <Sidebar 
-          activeTab={activeTab} 
-          setActiveTab={setActiveTab} 
+      {/* Right Column: Sticky Header + Independently Scrollable Main Content */}
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+        <Navbar
           onOpenSupabaseModal={() => setIsSupabaseModalOpen(true)}
-          stats={stats}
+          isSupabaseActive={isSupabaseActive}
+          activePageTitle={ERP_MENU_LABELS[activeTab] || 'Dashboard Keuangan'}
+          onOpenMobileMenu={() => setIsMobileSidebarOpen(true)}
         />
 
-        {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto p-6 md:p-8">
+        {/* Main Content Area (Only this area scrolls) */}
+        <main className="erp-main flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
           {loading ? (
             <div className="flex items-center justify-center min-h-[50vh]">
               <div className="flex flex-col items-center gap-3">
@@ -217,6 +269,34 @@ function MainAppContent() {
                   onNavigate={setActiveTab}
                   onRefresh={loadData}
                   showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'tours' && (
+                <TourModule
+                  tours={tourList}
+                  itineraries={tourItineraries}
+                  budgets={tourBudgets}
+                  bookings={tourBookings}
+                  productList={productList}
+                  vendorList={vendorList}
+                  coaList={coaList}
+                  purchaseRequests={purchaseRequests}
+                  salesInvoices={salesInvoices}
+                  onRefresh={loadData}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'tour-reports' && (
+                <TourReportsModule
+                  tours={tourList}
+                  budgets={tourBudgets}
+                  bookings={tourBookings}
+                  purchaseRequests={purchaseRequests}
+                  salesInvoices={salesInvoices}
+                  vendorList={vendorList}
+                  productList={productList}
                 />
               )}
 
@@ -326,6 +406,8 @@ function MainAppContent() {
                   customers={customers}
                   coaList={coaList}
                   coaMappings={coaMappings}
+                  tourList={tourList}
+                  taxSettings={taxSettings}
                   onRefresh={loadData}
                   showToast={showToast}
                 />
@@ -347,6 +429,8 @@ function MainAppContent() {
                   vendorList={vendorList}
                   productList={productList}
                   coaList={coaList}
+                  tourList={tourList}
+                  taxSettings={taxSettings}
                   onRefresh={loadData}
                   showToast={showToast}
                 />
@@ -356,6 +440,15 @@ function MainAppContent() {
                 <TaxModule 
                   taxRecords={taxRecords}
                   vendorList={vendorList}
+                  onRefresh={loadData}
+                  showToast={showToast}
+                />
+              )}
+
+              {activeTab === 'tax-settings' && (
+                <TaxSettingsModule
+                  taxSettings={taxSettings}
+                  coaList={coaList}
                   onRefresh={loadData}
                   showToast={showToast}
                 />

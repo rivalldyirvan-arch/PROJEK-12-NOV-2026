@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Search, ChevronDown, X, Check, AlertCircle } from 'lucide-react';
 
 /**
@@ -34,8 +35,11 @@ export default function SearchableSelect({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const popupRef = useRef(null);
   const searchInputRef = useRef(null);
   const listRef = useRef(null);
+  const [popupStyle, setPopupStyle] = useState({ top: 0, left: 0, width: 320, maxHeight: 320 });
 
   // Normalize options to { value, label, code, subtitle, badge, data }
   const normalizedOptions = useMemo(() => {
@@ -86,21 +90,67 @@ export default function SearchableSelect({
     setHighlightedIndex(0);
   }, [query]);
 
-  // Auto-focus search input when opening
+  const updatePosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const minPopupWidth = Math.max(rect.width, 320);
+    const maxAllowedWidth = Math.min(minPopupWidth, window.innerWidth - 24);
+    const left = Math.min(Math.max(12, rect.left), Math.max(12, window.innerWidth - maxAllowedWidth - 12));
+
+    const spaceBelow = window.innerHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const desiredHeight = 360;
+    const openUpward = spaceBelow < 240 && spaceAbove > spaceBelow;
+
+    if (openUpward) {
+      const maxH = Math.min(desiredHeight, Math.max(180, spaceAbove));
+      setPopupStyle({
+        bottom: window.innerHeight - rect.top + 6,
+        left,
+        width: maxAllowedWidth,
+        maxHeight: maxH
+      });
+    } else {
+      const maxH = Math.min(desiredHeight, Math.max(180, spaceBelow));
+      setPopupStyle({
+        top: rect.bottom + 6,
+        left,
+        width: maxAllowedWidth,
+        maxHeight: maxH
+      });
+    }
+  }, []);
+
+  // Auto-focus search input & compute portal position when opening
   useEffect(() => {
     if (isOpen) {
       setQuery('');
       setHighlightedIndex(0);
+      updatePosition();
       setTimeout(() => {
         searchInputRef.current?.focus();
-      }, 50);
+      }, 40);
     }
-  }, [isOpen]);
+  }, [isOpen, updatePosition]);
 
-  // Close when clicking outside
+  // Reposition on scroll (capture phase catches table/drawer/main scroll) & resize
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleScrollOrResize = () => updatePosition();
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [isOpen, updatePosition]);
+
+  // Close when clicking outside both trigger and portaled popup
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (containerRef.current && !containerRef.current.contains(event.target)) {
+      const inTrigger = containerRef.current && containerRef.current.contains(event.target);
+      const inPopup = popupRef.current && popupRef.current.contains(event.target);
+      if (!inTrigger && !inPopup) {
         setIsOpen(false);
       }
     };
@@ -191,6 +241,7 @@ export default function SearchableSelect({
 
       {/* Main Trigger Button */}
       <div
+        ref={triggerRef}
         tabIndex={disabled ? -1 : 0}
         onClick={() => !disabled && setIsOpen(!isOpen)}
         className={`w-full flex items-center justify-between text-left transition cursor-pointer border rounded-lg bg-white ${
@@ -242,11 +293,24 @@ export default function SearchableSelect({
         </div>
       </div>
 
-      {/* Dropdown Menu Popup */}
-      {isOpen && (
-        <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 z-[80] overflow-hidden animate-in fade-in zoom-in-95 duration-100 min-w-[240px]">
+      {/* Portaled Dropdown Menu Popup (never clipped by overflow-x-auto / overflow-hidden) */}
+      {isOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={popupRef}
+          onKeyDown={handleKeyDown}
+          style={{
+            position: 'fixed',
+            top: popupStyle.top,
+            bottom: popupStyle.bottom,
+            left: popupStyle.left,
+            width: popupStyle.width,
+            maxHeight: popupStyle.maxHeight,
+            zIndex: 9990
+          }}
+          className="bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-100"
+        >
           {/* Search Box Header */}
-          <div className="p-2 border-b border-slate-100 bg-slate-50/80 sticky top-0 z-10">
+          <div className="p-2 border-b border-slate-100 bg-slate-50/90 flex-shrink-0">
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -272,14 +336,14 @@ export default function SearchableSelect({
 
           {/* Action Option Top (e.g. "+ Tambah Vendor Baru") */}
           {actionOption && actionPosition !== 'bottom' && (
-            <div className="p-1 border-b border-slate-100 bg-emerald-50/50">
+            <div className="p-1 border-b border-slate-100 bg-emerald-50/50 flex-shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setIsOpen(false);
                   actionOption.onSelect && actionOption.onSelect();
                 }}
-                className="w-full text-left px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100/70 rounded-lg transition flex items-center gap-1.5"
+                className="w-full text-left px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100/70 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
               >
                 <span>{actionOption.label}</span>
               </button>
@@ -289,7 +353,7 @@ export default function SearchableSelect({
           {/* Option List */}
           <div 
             ref={listRef}
-            className="max-h-60 overflow-y-auto p-1 divide-y divide-slate-50"
+            className="flex-1 min-h-0 overflow-y-auto p-1 divide-y divide-slate-50"
           >
             {filteredOptions.length === 0 ? (
               <div className="py-6 px-3 text-center text-slate-400">
@@ -334,12 +398,12 @@ export default function SearchableSelect({
                               {opt.code}
                             </span>
                           )}
-                          <span className="truncate font-semibold">
+                          <span className="font-semibold">
                             {opt.label}
                           </span>
                         </div>
                         {opt.subtitle && (
-                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                          <div className="text-[10px] text-slate-500 mt-0.5 leading-snug">
                             {opt.subtitle}
                           </div>
                         )}
@@ -357,20 +421,24 @@ export default function SearchableSelect({
 
           {/* Action Option Bottom (always visible at bottom of dropdown) */}
           {actionOption && actionPosition === 'bottom' && (
-            <div className="p-1 border-t border-slate-200 bg-emerald-50/70 sticky bottom-0 z-10">
+            <div className="p-1.5 border-t border-slate-200 bg-emerald-50/80 flex-shrink-0">
+              <div className="px-2 pb-1 text-[10px] text-slate-500 font-medium">
+                Tidak menemukan data yang dicari?
+              </div>
               <button
                 type="button"
                 onClick={() => {
                   setIsOpen(false);
                   actionOption.onSelect && actionOption.onSelect();
                 }}
-                className="w-full text-left px-2.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100/80 rounded-lg transition flex items-center gap-1.5"
+                className="w-full text-left px-2.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100/90 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
               >
                 <span>{actionOption.label}</span>
               </button>
             </div>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

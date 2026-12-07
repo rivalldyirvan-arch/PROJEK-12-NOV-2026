@@ -431,9 +431,33 @@ export function buildTrialBalance({ coaList = [], journalEntries = [], startDate
     endCredit: t.endCredit + r.endCredit
   }), { openDebit: 0, openCredit: 0, mutDebit: 0, mutCredit: 0, endDebit: 0, endCredit: 0 });
 
+  // Deteksi baris jurnal yang memakai kode akun yang tidak ada di Master COA saat ini
+  const coaCodeSet = new Set(coaList.map(c => c.code));
+  const orphanLines = [];
+  effectiveJournals.forEach(j => {
+    const inBefore = startDate && j.entryDate < startDate;
+    const inRange = (!startDate || j.entryDate >= startDate) && (!endDate || j.entryDate <= endDate);
+    if (!inBefore && !inRange) return;
+    (j.lines || []).forEach(line => {
+      if (line.accountCode && !coaCodeSet.has(line.accountCode)) {
+        orphanLines.push({
+          entryNumber: j.entryNumber || j.referenceNo || j.id,
+          entryDate: j.entryDate,
+          accountCode: line.accountCode,
+          accountName: line.accountName || '-',
+          debit: Number(line.debit) || 0,
+          credit: Number(line.credit) || 0
+        });
+      }
+    });
+  });
+
+  const openDiff = totals.openDebit - totals.openCredit;
+  const mutDiff = totals.mutDebit - totals.mutCredit;
+
   const isBalanced =
-    Math.abs(totals.openDebit - totals.openCredit) < 0.01 &&
-    Math.abs(totals.mutDebit - totals.mutCredit) < 0.01 &&
+    Math.abs(openDiff) < 0.01 &&
+    Math.abs(mutDiff) < 0.01 &&
     Math.abs(totals.endDebit - totals.endCredit) < 0.01 &&
     unbalancedJournals.length === 0;
 
@@ -442,6 +466,9 @@ export function buildTrialBalance({ coaList = [], journalEntries = [], startDate
     totals,
     isBalanced,
     diffEnd: Math.abs(totals.endDebit - totals.endCredit),
+    openDiff,
+    mutDiff,
+    orphanLines,
     unbalancedJournals
   };
 }
@@ -843,16 +870,9 @@ export function buildBalanceSheet({ coaList = [], journalEntries = [], asOfDate 
   const rows = coaList.map(acc => {
     const net = getAccountNetBalance(acc, effective, asOfDate);
     // net = debit - credit
-    // Asset: saldo normal Debit positif, contra-asset (Akumulasi Penyusutan, normalBalance Credit/Kredit) bernilai negatif agar mengurangi total Aset
-    // Liability & Equity: saldo normal Credit/Kredit positif, contra-equity (Prive Pemilik, normalBalance Debit) bernilai negatif agar mengurangi total Ekuitas
-    let balance = 0;
-    if (acc.category === 'Asset') {
-      balance = acc.normalBalance === 'Debit' ? Math.max(net, 0) : -Math.max(-net, 0);
-    } else {
-      balance = (acc.normalBalance === 'Credit' || acc.normalBalance === 'Kredit')
-        ? Math.max(-net, 0)
-        : -Math.max(net, 0);
-    }
+    // Asset: Debit positif, Credit (contra-asset seperti Akumulasi Penyusutan) negatif
+    // Liability & Equity: Credit positif, Debit (contra-equity seperti Prive Pemilik) negatif
+    const balance = acc.category === 'Asset' ? net : -net;
 
     return {
       code: acc.code,
@@ -886,8 +906,24 @@ export function buildBalanceSheet({ coaList = [], journalEntries = [], asOfDate 
   const totalLongTermLiabilities = longTermLiabilityRows.reduce((s, r) => s + r.balance, 0);
   const totalLiabilities = liabilityRows.reduce((s, r) => s + r.balance, 0);
 
-  // EKUITAS
-  const equityRows = rows.filter(r => r.category === 'Equity');
+  // EKUITAS + Laba/(Rugi) Tahun Berjalan dari akun nominal yang belum ditutup (PSAK)
+  const baseEquityRows = rows.filter(r => r.category === 'Equity');
+  const nominalRows = rows.filter(r => isNominalCategory(r));
+  const currentPeriodEarnings = nominalRows.reduce((s, r) => s + (-r.rawNet), 0);
+  const equityRows = Math.abs(currentPeriodEarnings) >= 0.01
+    ? [
+        ...baseEquityRows,
+        {
+          code: '3-9999',
+          name: 'Laba / (Rugi) Tahun Berjalan',
+          category: 'Equity',
+          subCategory: 'Modal',
+          normalBalance: 'Credit',
+          balance: currentPeriodEarnings,
+          rawNet: -currentPeriodEarnings
+        }
+      ]
+    : baseEquityRows;
   const totalEquity = equityRows.reduce((s, r) => s + r.balance, 0);
 
   // Validasi: Aset = Kewajiban + Ekuitas

@@ -40,10 +40,11 @@ import {
   Info
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo, TAX_TYPES, calculateTax } from '../lib/taxRules';
-import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry } from '../lib/databaseService';
+import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry, voidOrReverseSourceJournals } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
 import SearchableSelect from '../components/SearchableSelect';
+import HierarchicalCoaSelect from '../components/HierarchicalCoaSelect';
 import { COMMON_UNITS, PRODUCT_CATEGORIES } from './ProductModule';
 
 export const PPH_COA_MAP = {
@@ -105,6 +106,8 @@ export default function PurchaseModule({
   vendorList = [],
   productList = [],
   coaList = [],
+  tourList = [],
+  taxSettings = null,
   onRefresh,
   showToast
 }) {
@@ -253,12 +256,28 @@ export default function PurchaseModule({
     return matchesStatus && matchesSearch;
   });
 
+  const generateNextPRNumber = (dateVal) => {
+    const cleanDate = (dateVal || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 6);
+    const existingSet = new Set(purchaseRequests.map(r => String(r.requestNumber || '').trim().toUpperCase()));
+    const nums = purchaseRequests
+      .map(r => {
+        const m = String(r.requestNumber || '').match(new RegExp(`^PR-${cleanDate}-(\\d+)$`, 'i'));
+        return m ? parseInt(m[1], 10) : 0;
+      });
+    let seq = Math.max(0, ...nums) + 1;
+    let candidate = `PR-${cleanDate}-${String(seq).padStart(3, '0')}`;
+    while (existingSet.has(candidate.toUpperCase())) {
+      seq += 1;
+      candidate = `PR-${cleanDate}-${String(seq).padStart(3, '0')}`;
+    }
+    return candidate;
+  };
+
   // Open Create Form
   const handleOpenAdd = () => {
     setEditingPR(null);
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '').slice(0, 6);
-    const count = purchaseRequests.length + 1;
-    const autoNumber = `PR-${dateStr}-${String(count).padStart(3, '0')}`;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const autoNumber = generateNextPRNumber(todayStr);
 
     const defaultVendor = vendorList[0] || null;
 
@@ -584,7 +603,12 @@ export default function PurchaseModule({
 
   // New Product Modal Handlers (from "Pilih Produk" dropdown inside Purchase Request form)
   const handleOpenNewProductModal = (targetIndex) => {
-    const nextNum = String(mergedProductList.length + 1).padStart(3, '0');
+    const prdNums = mergedProductList
+      .map(p => {
+        const m = String(p.code || '').match(/^PRD-(\d+)$/i);
+        return m ? parseInt(m[1], 10) : 0;
+      });
+    const nextNum = String(Math.max(mergedProductList.length, ...prdNums, 0) + 1).padStart(3, '0');
     setNewProductTargetIndex(targetIndex);
     setNewProductData({
       code: `PRD-${nextNum}`,
@@ -1030,12 +1054,16 @@ export default function PurchaseModule({
       if (totalDebit === 0 && totalCredit === 0) return;
       await saveJournalEntry({
         sourceModule: 'Pembelian',
+        sourceType: 'PURCHASE_REQUEST',
+        sourceId: prObj.id,
         referenceId: prObj.id,
         referenceNo: prObj.requestNumber,
         entryDate: prObj.requestDate || new Date().toISOString().slice(0, 10),
         description: `Pengakuan Hutang Pengadaan: ${prObj.title} (${prObj.vendorName})`,
+        tourCode: prObj.tourCode || '',
         totalDebit,
         totalCredit,
+        approvedBy: postedBy || 'Sistem',
         postedBy: postedBy || 'Sistem',
         lines: approvalEntries.map(e => ({
           accountCode: e.coaCode,
@@ -1044,7 +1072,7 @@ export default function PurchaseModule({
           debit: e.type === 'Debit' ? e.amount : 0,
           credit: e.type === 'Kredit' ? e.amount : 0
         }))
-      });
+      }, { idempotent: true, currentUser, coaList });
     } catch (err) {
       console.warn('Gagal memposting jurnal pengakuan hutang pengadaan:', err);
     }
@@ -1065,6 +1093,14 @@ export default function PurchaseModule({
     // Ketentuan: Diakui sebagai hutang dan masuk ke pembukuan/jurnal ke akun masing-masing ketika statusnya sudah Disetujui
     if (newStatus === 'Disetujui') {
       await postApprovalJournal(updated, approvedBy);
+    } else if (['Disetujui', 'Sebagian Dibayar'].includes(pr.status) && ['Ditolak', 'Draft'].includes(newStatus)) {
+      // Jika pengajuan yang sudah Approved dibatalkan/ditolak, otomatis void/reverse jurnal terkait
+      await voidOrReverseSourceJournals({
+        sourceId: pr.id,
+        referenceNo: pr.requestNumber,
+        reason: `Status pengajuan ${pr.requestNumber} diubah dari ${pr.status} menjadi ${newStatus}`,
+        currentUser
+      });
     }
 
     showToast?.(`Pengajuan ${pr.requestNumber} status diubah ke ${newStatus}`, 'success');
@@ -1073,13 +1109,14 @@ export default function PurchaseModule({
 
   const handleDelete = async (pr) => {
     const isLunas = pr.status === 'Lunas';
-    const confirmMsg = isLunas
-      ? `⚠️ Pengajuan ${pr.requestNumber} sudah LUNAS.\n\nMenghapus akan membalik jurnal akuntansi dan saldo COA terkait secara otomatis.\n\nLanjutkan hapus?`
+    const hasJournal = ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status);
+    const confirmMsg = hasJournal
+      ? `⚠️ Pengajuan ${pr.requestNumber} berstatus ${pr.status}.\n\nMenghapus pengajuan ini akan otomatis menghapus Jurnal Umum, Buku Besar, dan catatan pajak terkait.\n\nLanjutkan hapus?`
       : `Hapus pengajuan pembelian ${pr.requestNumber}?`;
     if (window.confirm(confirmMsg)) {
-      await deletePurchaseRequest(pr.id, { reverseJournal: isLunas });
-      showToast?.(`Pengajuan ${pr.requestNumber} berhasil dihapus${isLunas ? ' beserta pembalikan jurnal COA' : ''}`, 'success');
-      onRefresh();
+      await deletePurchaseRequest(pr.id, { reverseJournal: isLunas, pr, currentUser });
+      showToast?.(`Pengajuan ${pr.requestNumber} berhasil dihapus${hasJournal ? ' beserta jurnal & data terkait secara otomatis' : ''}`, 'success');
+      await onRefresh();
     }
   };
 
@@ -1113,6 +1150,36 @@ export default function PurchaseModule({
     showToast?.(`Pengajuan berhasil diduplikat menjadi ${newNumber}`, 'success');
     onRefresh();
     setOpenActionMenu(null);
+  };
+
+  const resolvePpnMasukanCoa = () => {
+    const configuredCode = taxSettings?.ppnMasukanAccountCode;
+    if (configuredCode) {
+      return coaList.find(c => c.code === configuredCode) || { code: configuredCode, name: 'PPN Masukan' };
+    }
+    return (
+      coaList.find(c => c.code === '1153') ||
+      coaList.find(c => c.code === '1601') ||
+      coaList.find(c => c.name?.toLowerCase().includes('ppn masukan')) ||
+      coaList.find(c => c.code === '1-1007') ||
+      { code: '1-1007', name: 'Biaya Dibayar Dimuka' }
+    );
+  };
+
+  const resolvePphCoa = (pphType) => {
+    const map = {
+      'PPh 21': taxSettings?.pph21AccountCode,
+      'PPh 22': taxSettings?.pph22AccountCode,
+      'PPh 23': taxSettings?.pph23AccountCode,
+      'PPh 25': taxSettings?.pph25AccountCode,
+      'PPh 4(2)': taxSettings?.pph42AccountCode
+    };
+    const configuredCode = map[pphType];
+    if (configuredCode) {
+      const found = coaList.find(c => c.code === configuredCode);
+      return { coaCode: configuredCode, coaName: found?.name || `Hutang Pajak - ${pphType}` };
+    }
+    return PPH_COA_MAP[pphType] || { coaCode: '2-1011', coaName: `Hutang Pajak - ${pphType}` };
   };
 
   // 1. Jurnal Pengakuan Tagihan / Akrual Hutang Usaha (Saat Disetujui)
@@ -1168,14 +1235,9 @@ export default function PurchaseModule({
       });
     }
 
-    // 2. Debit: PPN Masukan / Biaya Dibayar Dimuka jika ada nilai PPN
+    // 2. Debit: PPN Masukan sesuai Pengaturan Pajak
     if (ppnAmount > 0) {
-      const ppnCoa =
-        coaList.find(c => c.code === '1153') ||
-        coaList.find(c => c.code === '1601') ||
-        coaList.find(c => c.name?.toLowerCase().includes('ppn masukan')) ||
-        coaList.find(c => c.code === '1-1007') ||
-        { code: '1-1007', name: 'Biaya Dibayar Dimuka' };
+      const ppnCoa = resolvePpnMasukanCoa();
 
       entries.push({
         no: entries.length + 1,
@@ -1232,7 +1294,7 @@ export default function PurchaseModule({
     // 2. Kredit: Hutang Pajak PPh (Diakui saat pelunasan kas keluar)
     const hasPphActive = pr.hasPph === true || (pr.hasPph === undefined && pphAmount > 0 && pr.pphType && pr.pphType !== 'Non-PPh');
     if (pphAmount > 0 && hasPphActive) {
-      const pphInfo = PPH_COA_MAP[pr.pphType] || { coaCode: (pr.pphCoaAccount || '2113'), coaName: `Hutang Pajak - ${pr.pphType}` };
+      const pphInfo = resolvePphCoa(pr.pphType);
       entries.push({
         no: entries.length + 1,
         type: 'Kredit',
@@ -1276,20 +1338,32 @@ export default function PurchaseModule({
     }
 
     const firstItemCoa = formData.items?.[0]?.coaId || '6-1006';
+    const isDuplicateNum = !editingPR && purchaseRequests.some(
+      r => String(r.requestNumber || '').trim().toUpperCase() === String(formData.requestNumber || '').trim().toUpperCase()
+    );
+    const finalRequestNumber = isDuplicateNum
+      ? generateNextPRNumber(formData.requestDate)
+      : formData.requestNumber;
+
     const payload = {
       ...formData,
+      requestNumber: finalRequestNumber,
       id: editingPR ? editingPR.id : `pr-${Date.now()}`,
       coaDebitAccount: firstItemCoa,
       coaCreditAccount: '2-1001'
     };
 
-    const saved = await savePurchaseRequest(payload);
-    if (saved.status === 'Disetujui' && editingPR?.status !== 'Disetujui') {
-      await postApprovalJournal(saved, currentUser?.fullName || saved.requesterName || 'Sistem');
+    try {
+      const saved = await savePurchaseRequest(payload);
+      if (saved.status === 'Disetujui' && editingPR?.status !== 'Disetujui') {
+        await postApprovalJournal(saved, currentUser?.fullName || saved.requesterName || 'Sistem');
+      }
+      showToast?.(`Pengajuan ${finalRequestNumber} berhasil disimpan`, 'success');
+      setIsModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      showToast?.(err?.message || 'Gagal menyimpan pengajuan pembelian', 'error');
     }
-    showToast?.(`Pengajuan ${formData.requestNumber} berhasil disimpan`, 'success');
-    setIsModalOpen(false);
-    onRefresh();
   };
 
   const handleExportCSV = () => {
@@ -1656,10 +1730,13 @@ export default function PurchaseModule({
                   <input
                     type="text"
                     required
+                    readOnly
+                    disabled
                     value={formData.requestNumber}
-                    onChange={(e) => setFormData({ ...formData, requestNumber: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono font-bold"
+                    title="Nomor pengajuan dibuat otomatis dan unik"
+                    className="w-full px-3 py-2 text-xs bg-slate-100 text-slate-600 border border-slate-300 rounded-lg font-mono font-bold cursor-not-allowed"
                   />
+                  <span className="text-[10px] text-slate-400">Otomatis & unik</span>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
@@ -1742,6 +1819,32 @@ export default function PurchaseModule({
                   ) : (
                     <span className="text-slate-400 italic">Pilih vendor untuk melihat status NPWP & rekening bank.</span>
                   )}
+                </div>
+              </div>
+
+              {/* Tour Code (Project / Job Costing ID) */}
+              <div className="bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    Tour Code (Project / Job Costing ID)
+                  </label>
+                  <SearchableSelect
+                    clearable
+                    options={tourList.map(t => ({
+                      value: t.tourCode,
+                      label: t.name,
+                      code: t.tourCode,
+                      subtitle: `${t.category} • ${t.status}`
+                    }))}
+                    value={formData.tourCode || ''}
+                    onChange={(val) => setFormData({ ...formData, tourCode: val })}
+                    placeholder="-- Pilih Tour Code (Opsional / Project ID) --"
+                    searchPlaceholder="Cari Tour Code atau nama paket..."
+                    size="sm"
+                  />
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  Menghubungkan pengajuan pembelian ini ke <strong>Dashboard Keuangan Tour</strong>, <strong>Budget vs Actual</strong>, dan <strong>Profitabilitas per Tour Code</strong>.
                 </div>
               </div>
 
@@ -2064,7 +2167,7 @@ export default function PurchaseModule({
                       <div className="flex justify-between gap-2">
                         <span>Debit Pajak PPN Masukan:</span>
                         <span className="font-mono font-semibold text-blue-700 text-right">
-                          {(coaList.find(c => c.code === '1153') || coaList.find(c => c.code === '1601') || coaList.find(c => c.code === '1-1007'))?.code || '1-1007'} - {(coaList.find(c => c.code === '1153') || coaList.find(c => c.code === '1601') || coaList.find(c => c.code === '1-1007'))?.name || 'Biaya Dibayar Dimuka'}
+                          {resolvePpnMasukanCoa().code} - {resolvePpnMasukanCoa().name}
                         </span>
                       </div>
                       <div className="flex justify-between gap-2">
@@ -3267,10 +3370,10 @@ export default function PurchaseModule({
 
       {/* Modal Daftarkan Produk & Jasa Baru (tanpa menutup Form Pengajuan Pembelian) */}
       {isNewProductModalOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-2 sm:p-4 overflow-hidden">
+          <div className="bg-white rounded-2xl w-[96vw] sm:w-[90vw] max-w-[1200px] h-[92vh] max-h-[92vh] overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 flex flex-col">
             {/* Modal Header */}
-            <div className="p-4 md:p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+            <div className="p-4 md:p-5 border-b border-slate-200 flex items-center justify-between flex-shrink-0 bg-white z-10">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
                   <Package className="w-5 h-5" />
@@ -3294,7 +3397,8 @@ export default function PurchaseModule({
             </div>
 
             {/* Modal Form */}
-            <form onSubmit={handleSaveNewProduct} className="p-4 md:p-6 space-y-5">
+            <form onSubmit={handleSaveNewProduct} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="p-4 md:p-6 space-y-5 flex-1 overflow-y-auto min-h-0">
               {/* Section 1: Informasi Produk */}
               <div className="bg-slate-50/70 p-4 rounded-xl border border-slate-200 space-y-3.5">
                 <div className="flex items-center gap-2 border-b border-slate-200/80 pb-2">
@@ -3425,19 +3529,18 @@ export default function PurchaseModule({
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                       Akun COA Debit *
                     </label>
-                    <SearchableSelect
+                    <HierarchicalCoaSelect
                       required
+                      accounts={coaList}
                       value={newProductData.purchaseAccountCode}
-                      onChange={(val) => setNewProductData({ ...newProductData, purchaseAccountCode: val })}
-                      options={purchaseCoaAccounts.map(a => ({
-                        value: a.code,
-                        label: a.name,
-                        code: a.code,
-                        subtitle: `${a.category} • Saldo: ${formatRupiah(a.balance)}`
-                      }))}
-                      placeholder="Pilih Akun Beban / Aset..."
-                      searchPlaceholder="Cari nama atau kode akun..."
-                      size="sm"
+                      onChange={(val, meta) =>
+                        setNewProductData({
+                          ...newProductData,
+                          purchaseAccountCode: val,
+                          purchaseCoaId: meta?.coa_id || val
+                        })
+                      }
+                      placeholder="Pilih Akun COA Debit..."
                     />
                   </div>
                   <div>
@@ -3469,9 +3572,10 @@ export default function PurchaseModule({
                   </span>
                 </label>
               </div>
+              </div>
 
               {/* Footer */}
-              <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <div className="px-5 md:px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex-shrink-0 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={handleCloseNewProductModal}

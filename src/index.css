@@ -8,6 +8,20 @@
   }
 }
 
+/* ERP Sticky Table Headers */
+.erp-main .overflow-x-auto:has(> table) {
+  max-height: calc(100vh - 15rem);
+  overflow-y: auto;
+}
+
+.erp-main table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background-color: #f8fafc;
+  box-shadow: inset 0 -1px 0 #e2e8f0;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 6px;

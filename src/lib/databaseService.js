@@ -1,7 +1,7 @@
-import { getSupabase } from './supabase';
-import { INITIAL_USERS, INITIAL_ROLES } from './initialUsers';
-import { INITIAL_COA, INITIAL_PRODUCTS } from './initialData';
-import { INITIAL_ASSET_CATEGORIES, calculateCommercialDepreciationSchedule, calculateTaxDepreciationSchedule } from './assetCalculator';
+import { getSupabase } from './supabase.js';
+import { INITIAL_USERS, INITIAL_ROLES } from './initialUsers.js';
+import { INITIAL_COA, INITIAL_PRODUCTS } from './initialData.js';
+import { INITIAL_ASSET_CATEGORIES, calculateCommercialDepreciationSchedule, calculateTaxDepreciationSchedule } from './assetCalculator.js';
 import {
   DEFAULT_COA_MAPPINGS,
   DEFAULT_JOURNAL_SEQUENCES,
@@ -9,8 +9,9 @@ import {
   getPeriodCodeFromDate,
   validateJournalEntry,
   buildReversalLines,
-  generateJournalNumber
-} from './accountingService';
+  generateJournalNumber,
+  isEffectivePostedStatus
+} from './accountingService.js';
 
 const STORAGE_KEYS = {
   COA: 'app_coa_data',
@@ -38,8 +39,65 @@ const STORAGE_KEYS = {
   CUSTOMERS: 'app_customers_data',
   SALES_INVOICES: 'app_sales_invoices_data',
   OPERATIONAL_EXPENSES: 'app_operational_expenses_data',
-  CASH_BANK_TX: 'app_cash_bank_tx_data'
+  CASH_BANK_TX: 'app_cash_bank_tx_data',
+  TOURS: 'app_tours_data',
+  TOUR_ITINERARIES: 'app_tour_itineraries_data',
+  TOUR_BUDGETS: 'app_tour_budgets_data',
+  TOUR_BOOKINGS: 'app_tour_bookings_data',
+  TAX_SETTINGS: 'app_tax_settings_data'
 };
+
+export const DEFAULT_TAX_SETTINGS = {
+  ppnMasukanAccountCode: '1-1007',
+  ppnKeluaranAccountCode: '2-1006',
+  pph21AccountCode: '2-1010',
+  pph22AccountCode: '2-1006',
+  pph23AccountCode: '2-1011',
+  pph25AccountCode: '2-1006',
+  pph42AccountCode: '2-1006'
+};
+
+export async function fetchTaxSettings() {
+  const saved = getLocal(STORAGE_KEYS.TAX_SETTINGS, null);
+  if (saved && typeof saved === 'object') {
+    return { ...DEFAULT_TAX_SETTINGS, ...saved };
+  }
+  const mappings = await fetchCoaMappings();
+  const ppnIn = mappings.find(m => m.mappingKey === 'default_ppn_masukan')?.accountCode;
+  const ppnOut = mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode;
+  const pph23 = mappings.find(m => m.mappingKey === 'default_pph23_payable')?.accountCode;
+  return {
+    ...DEFAULT_TAX_SETTINGS,
+    ppnMasukanAccountCode: ppnIn || DEFAULT_TAX_SETTINGS.ppnMasukanAccountCode,
+    ppnKeluaranAccountCode: ppnOut || DEFAULT_TAX_SETTINGS.ppnKeluaranAccountCode,
+    pph23AccountCode: pph23 || DEFAULT_TAX_SETTINGS.pph23AccountCode
+  };
+}
+
+export async function saveTaxSettings(settings, currentUser = null) {
+  const merged = { ...DEFAULT_TAX_SETTINGS, ...settings, updatedAt: new Date().toISOString() };
+  setLocal(STORAGE_KEYS.TAX_SETTINGS, merged);
+
+  // Sinkronkan juga ke coa_default_mappings agar konsisten di Supabase & modul akuntansi
+  try {
+    const mappings = await fetchCoaMappings();
+    const syncList = [
+      { key: 'default_ppn_masukan', code: merged.ppnMasukanAccountCode },
+      { key: 'default_ppn_keluaran', code: merged.ppnKeluaranAccountCode },
+      { key: 'default_pph23_payable', code: merged.pph23AccountCode }
+    ];
+    for (const item of syncList) {
+      const existing = mappings.find(m => m.mappingKey === item.key);
+      if (existing && item.code && existing.accountCode !== item.code) {
+        await saveCoaMapping({ ...existing, accountCode: item.code }, currentUser);
+      }
+    }
+  } catch (err) {
+    console.warn('Sinkronisasi taxSettings ke coa_default_mappings gagal:', err);
+  }
+
+  return merged;
+}
 
 // Local storage helpers (only for offline / demo mode)
 const getLocal = (key, fallback = []) => {
@@ -333,6 +391,7 @@ export async function fetchPurchaseRequests() {
             approvedBy: item.approved_by,
             coaDebitAccount: item.coa_debit_account,
             coaCreditAccount: item.coa_credit_account,
+            tourCode: item.tour_code || '',
             items: (item.items || []).map(it => ({
               ...it,
               taxRate: it.taxRate !== undefined ? Number(it.taxRate) : (Number(item.ppn_rate) || 0)
@@ -411,18 +470,41 @@ export async function savePurchaseRequest(pr) {
         approved_by: newPR.approvedBy || null,
         coa_debit_account: newPR.coaDebitAccount || null,
         coa_credit_account: newPR.coaCreditAccount || null,
+        tour_code: newPR.tourCode || null,
         items: newPR.items || []
       };
-      const { error } = await supabase.from('purchase_requests').upsert(dbPayload);
-      if (error) console.error('Supabase upsert purchase request error:', error);
+      let { error } = await supabase.from('purchase_requests').upsert(dbPayload);
 
-      // Auto-sync tax record if PR has PPh and is approved or marked paid
-      if (newPR.pphType && newPR.pphType !== 'Non-PPh' && newPR.pphAmount > 0) {
-        await autoSyncTaxRecordFromPurchase(newPR);
+      // Fallback otomatis jika kolom tour_code belum ditambahkan di Supabase
+      if (error && (error.message?.includes('tour_code') || error.code === 'PGRST204')) {
+        const { tour_code: _omitted, ...legacyPayload } = dbPayload;
+        const retryRes = await supabase.from('purchase_requests').upsert(legacyPayload);
+        error = retryRes.error;
       }
 
-      return newPR;
+      if (error) {
+        console.error('Supabase upsert purchase request error:', error.message);
+        const isMissingTable =
+          error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          error.message?.toLowerCase().includes('does not exist');
+        if (!isMissingTable) {
+          if (error.code === '23505' || error.message?.includes('request_number')) {
+            throw new Error(`Nomor Pengajuan "${newPR.requestNumber}" sudah terdaftar. Silakan gunakan nomor baru.`);
+          }
+          throw new Error(`Gagal menyimpan pengajuan ke Supabase: ${error.message}`);
+        }
+      } else {
+        // Auto-sync tax record if PR has PPh and is approved or marked paid
+        if (newPR.pphType && newPR.pphType !== 'Non-PPh' && newPR.pphAmount > 0) {
+          await autoSyncTaxRecordFromPurchase(newPR);
+        }
+        return newPR;
+      }
     } catch (err) {
+      if (err?.message?.includes('Nomor Pengajuan') || err?.message?.includes('Gagal menyimpan pengajuan')) {
+        throw err;
+      }
       console.error('Error saving purchase request to Supabase:', err);
     }
   }
@@ -446,63 +528,75 @@ export async function savePurchaseRequest(pr) {
 }
 
 export async function deletePurchaseRequest(id, options = {}) {
-  const { reverseJournal = false } = options;
+  const { reverseJournal = false, pr: passedPR = null } = options;
+  const supabase = getSupabase();
 
-  // ---- Ambil data PR sebelum dihapus (untuk keperluan reversal COA & jurnal) ----
-  let prToDelete = null;
-  try {
-    const allPR = getLocal(STORAGE_KEYS.PURCHASES, []);
-    prToDelete = allPR.find(p => p.id === id) || null;
-  } catch (e) {
-    console.warn('Tidak bisa baca data PR sebelum hapus:', e);
+  // ---- Ambil data PR sebelum dihapus (dari argumen, localStorage, atau Supabase) ----
+  let prToDelete = passedPR;
+  if (!prToDelete) {
+    try {
+      const allPR = getLocal(STORAGE_KEYS.PURCHASES, []);
+      prToDelete = allPR.find(p => p.id === id) || null;
+    } catch (e) {
+      console.warn('Tidak bisa baca data PR lokal sebelum hapus:', e);
+    }
+  }
+  if (!prToDelete && supabase) {
+    try {
+      const { data } = await supabase.from('purchase_requests').select('*').eq('id', id).maybeSingle();
+      if (data) {
+        prToDelete = {
+          id: data.id,
+          requestNumber: data.request_number,
+          status: data.status,
+          coaCreditAccount: data.coa_credit_account,
+          dpp: Number(data.dpp || 0),
+          ppnAmount: Number(data.ppn_amount || 0)
+        };
+      }
+    } catch (e) {
+      console.warn('Tidak bisa baca data PR Supabase sebelum hapus:', e);
+    }
   }
 
-  // ---- Jika PR Lunas: Reversal COA saldo Kas/Bank yang terkait ----
+  const reqNo = prToDelete?.requestNumber || '';
+
+  // ---- Jika PR Lunas: Reversal saldo Kas/Bank jika ada paymentHistory ----
   if (reverseJournal && prToDelete) {
     try {
       const coaAll = await fetchCOA();
-
-      // 1. Reversal saldo Kas/Bank (saldo naik kembali)
       const lastPayment = Array.isArray(prToDelete.paymentHistory) && prToDelete.paymentHistory.length > 0
         ? prToDelete.paymentHistory.find(h => Number(h.allocatedAmount) > 0)
         : null;
       if (lastPayment && lastPayment.accountCode) {
         const cashBankAcc = coaAll.find(a => a.code === lastPayment.accountCode);
-        if (cashBankAcc) {
+        if (cashBankAcc && Number(cashBankAcc.balance || 0) > 0) {
           await saveCOAAccount({
             ...cashBankAcc,
             balance: Number(cashBankAcc.balance || 0) + Number(lastPayment.allocatedAmount || 0)
           });
         }
       }
-
-      // 2. Reversal saldo Hutang Usaha (AP 2101) → kembali ke 0 (tutup hutang)
-      const apCode = prToDelete.coaCreditAccount || '2101';
-      const apAcc = coaAll.find(a => a.code === apCode);
-      if (apAcc) {
-        const grossPayable = Number(prToDelete.dpp || 0) + Number(prToDelete.ppnAmount || 0);
-        // Hutang sudah ditutup saat Lunas, reversal: kembalikan saldo kredit hutang jika pernah tercatat
-        // (dalam mode demo/lokal saldo COA biasanya tidak diubah per transaksi, skip jika balance = 0)
-      }
-
-      // 3. Reverse jurnal entry terkait (tandai Void di local storage)
-      const journals = getLocal(STORAGE_KEYS.JOURNAL_ENTRIES, []);
-      const updated = journals.map(j => {
-        if (j.referenceId === id || j.referenceNo === prToDelete.requestNumber) {
-          return { ...j, status: 'Void', voidReason: `Dihapus oleh pengguna (PR ${prToDelete.requestNumber})`, voidAt: new Date().toISOString() };
-        }
-        return j;
-      });
-      setLocal(STORAGE_KEYS.JOURNAL_ENTRIES, updated);
     } catch (err) {
-      console.warn('Gagal reversal COA/Jurnal saat hapus PR Lunas:', err);
+      console.warn('Gagal reversal saldo Kas/Bank saat hapus PR Lunas:', err);
     }
+  }
 
-    // 4. Hapus Tax Record terkait
+  // ---- OTOMATIS BATALKAN (VOID / REVERSAL) SELURUH JURNAL UMUM TERKAIT ----
+  // Menjaga audit trail (status Void di periode terbuka, atau Reversal jika periode sudah dikunci/closed)
+  await voidOrReverseSourceJournals({
+    sourceId: id,
+    referenceNo: reqNo,
+    reason: `Pengajuan pembelian ${reqNo || id} dihapus oleh pengguna`,
+    currentUser: options.currentUser || null
+  });
+
+  // ---- OTOMATIS HAPUS TAX RECORD TERKAIT ----
+  if (reqNo) {
     try {
       const taxList = await fetchTaxRecords();
-      const taxItem = taxList.find(t => t.referenceNo === prToDelete.requestNumber && t.sourceModule === 'Pembelian');
-      if (taxItem) {
+      const relatedTaxes = taxList.filter(t => t.referenceNo === reqNo && t.sourceModule === 'Pembelian');
+      for (const taxItem of relatedTaxes) {
         await deleteTaxRecord(taxItem.id);
       }
     } catch (err) {
@@ -511,20 +605,23 @@ export async function deletePurchaseRequest(id, options = {}) {
   }
 
   // ---- Hapus PR dari Supabase ----
-  const supabase = getSupabase();
   if (supabase) {
     try {
       await supabase.from('purchase_requests').delete().eq('id', id);
-      return true;
     } catch (err) {
       console.error('Supabase delete purchase error:', err);
     }
   }
 
-  // ---- Hapus PR dari localStorage ----
+  // ---- Hapus PR & metadata pembayaran dari localStorage ----
   const localList = getLocal(STORAGE_KEYS.PURCHASES, []);
-  const filtered = localList.filter(p => p.id !== id);
-  setLocal(STORAGE_KEYS.PURCHASES, filtered);
+  setLocal(STORAGE_KEYS.PURCHASES, localList.filter(p => p.id !== id));
+
+  const paymentMeta = getLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, {});
+  delete paymentMeta[id];
+  if (reqNo) delete paymentMeta[reqNo];
+  setLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, paymentMeta);
+
   return true;
 }
 
@@ -1017,7 +1114,15 @@ export async function executePurchasePayment({
         const pph = Number(pr.pphAmount) || 0;
         const grossPayable = dpp + ppn;
         const netPayable = Number(pr.totalPayable) || (grossPayable - pph);
-        const pphCoa = pr.pphCoaAccount || (pr.pphType === 'PPh 23' ? '2-1011' : (pr.pphType === 'PPh 21' ? '2-1010' : '2-1006'));
+        const taxSettings = await fetchTaxSettings();
+        const pphMap = {
+          'PPh 21': taxSettings.pph21AccountCode || '2-1010',
+          'PPh 22': taxSettings.pph22AccountCode || '2-1006',
+          'PPh 23': taxSettings.pph23AccountCode || '2-1011',
+          'PPh 25': taxSettings.pph25AccountCode || '2-1006',
+          'PPh 4(2)': taxSettings.pph42AccountCode || '2-1006'
+        };
+        const pphCoa = pr.pphCoaAccount || pphMap[pr.pphType] || '2-1006';
         const pphName = pr.pphType || 'PPh Withholding';
 
         const lines = [
@@ -1575,11 +1680,33 @@ export async function fetchJournalEntries() {
 }
 
 export async function saveJournalEntry(entry, options = {}) {
-  const { currentUser = null, validate = false } = options;
+  const { currentUser = null, validate = false, idempotent = false, coaList = null } = options;
   const supabase = getSupabase();
   const existingJournals = await fetchJournalEntries();
   const periods = await fetchAccountingPeriods();
   const sequences = await fetchJournalSequences();
+
+  // Idempotency guard: cegah jurnal ganda ketika tombol Approve diklik berulang kali
+  if (idempotent && entry.referenceId && entry.sourceModule) {
+    const existingActive = existingJournals.find(
+      j =>
+        isEffectivePostedStatus(j.status) &&
+        j.sourceModule === entry.sourceModule &&
+        (j.referenceId === entry.referenceId || j.sourceId === entry.referenceId)
+    );
+    if (existingActive) {
+      return existingActive;
+    }
+  }
+
+  // Validasi eksistensi COA jika coaList disediakan
+  if (Array.isArray(coaList) && coaList.length > 0) {
+    const validCodes = new Set(coaList.map(c => c.code));
+    const invalidLine = (entry.lines || []).find(l => !validCodes.has(l.accountCode));
+    if (invalidLine) {
+      throw new Error(`Akun COA "${invalidLine.accountCode}" tidak terdaftar di Master COA.`);
+    }
+  }
 
   const id = entry.id || `je-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const entryDate = entry.entryDate || new Date().toISOString().slice(0, 10);
@@ -1782,6 +1909,93 @@ export async function reverseJournalEntry(originalEntry, reason = '', currentUse
   });
 
   return reversalEntry;
+}
+
+/**
+ * Batalkan (Void atau Reversal) seluruh jurnal yang terkait dengan satu transaksi sumber secara idempoten.
+ * - Jika periode jurnal masih Open: ubah status jurnal menjadi 'Void' dengan metadata audit (voidedAt, voidedBy, voidReason).
+ * - Jika periode jurnal sudah Closed/Locked: buat jurnal pembalik (Reversal) pada periode terbuka tanpa mengubah periode tertutup.
+ * - Jika jurnal sudah Void / Reversed: tidak melakukan pembatalan ganda (idempoten).
+ */
+export async function voidOrReverseSourceJournals({
+  sourceId,
+  referenceNo = '',
+  reason = 'Transaksi sumber dibatalkan / dihapus',
+  currentUser = null
+}) {
+  const supabase = getSupabase();
+  const allJournals = await fetchJournalEntries();
+  const periods = await fetchAccountingPeriods();
+
+  const matchingPosted = allJournals.filter(j => {
+    if (j.status !== 'Posted') return false;
+    const matchId = sourceId && (j.referenceId === sourceId || j.sourceId === sourceId);
+    const matchRef = referenceNo && (j.referenceNo === referenceNo || j.referenceNo === `PAY-${referenceNo}`);
+    return Boolean(matchId || matchRef);
+  });
+
+  if (matchingPosted.length === 0) {
+    return { affectedCount: 0, alreadyVoided: true, actions: [] };
+  }
+
+  const nowIso = new Date().toISOString();
+  const actorName = currentUser?.fullName || 'Sistem';
+  const actions = [];
+
+  for (const journal of matchingPosted) {
+    const period = periods.find(p => p.periodCode === journal.periodCode);
+    const isPeriodLocked = period && (period.status === 'Closed' || period.status === 'Locked');
+
+    if (isPeriodLocked) {
+      // Periode terkunci: buat jurnal pembalik (Reversal) di periode terbuka, jangan ubah periode tertutup
+      const rev = await reverseJournalEntry(journal, reason, currentUser);
+      actions.push({ journalId: journal.id, action: 'REVERSED', reversalId: rev.id });
+    } else {
+      // Periode terbuka: tandai Void + simpan audit trail
+      const voidedEntry = {
+        ...journal,
+        status: 'Void',
+        voidedAt: nowIso,
+        voidedBy: actorName,
+        voidReason: reason
+      };
+
+      if (supabase) {
+        try {
+          await supabase
+            .from('journal_entries')
+            .update({ status: 'Void' })
+            .eq('id', journal.id);
+        } catch (err) {
+          console.warn('Supabase void journal_entries error:', err);
+        }
+      }
+
+      const localList = getLocal(STORAGE_KEYS.JOURNAL_ENTRIES, []);
+      const idx = localList.findIndex(j => j.id === journal.id);
+      if (idx >= 0) {
+        localList[idx] = voidedEntry;
+      } else {
+        localList.unshift(voidedEntry);
+      }
+      setLocal(STORAGE_KEYS.JOURNAL_ENTRIES, localList);
+
+      await recordAuditLog({
+        currentUser,
+        action: 'VOID_JOURNAL',
+        entityType: 'journal_entries',
+        entityId: journal.id,
+        referenceNo: journal.entryNumber,
+        beforeData: { status: 'Posted' },
+        afterData: { status: 'Void', voidedAt: nowIso, voidedBy: actorName, voidReason: reason },
+        reason
+      });
+
+      actions.push({ journalId: journal.id, action: 'VOIDED' });
+    }
+  }
+
+  return { affectedCount: actions.length, alreadyVoided: false, actions };
 }
 
 export async function deleteDraftJournalEntry(entry, currentUser = null) {
@@ -2760,8 +2974,21 @@ export async function saveProduct(product) {
       }
       if (error) {
         console.warn('Supabase save product error:', error.message);
+        const isMissingTable =
+          error.code === '42P01' ||
+          error.code === 'PGRST205' ||
+          error.message?.toLowerCase().includes('does not exist');
+        if (!isMissingTable) {
+          if (error.code === '23505' || error.message?.includes('products_code_key')) {
+            throw new Error(`Kode Produk / SKU "${productData.code}" sudah terdaftar di database. Silakan gunakan kode lain.`);
+          }
+          throw new Error(`Gagal menyimpan produk ke Supabase: ${error.message}`);
+        }
       }
     } catch (err) {
+      if (err?.message?.includes('Kode Produk') || err?.message?.includes('Gagal menyimpan produk ke Supabase')) {
+        throw err;
+      }
       console.warn('Error saving product to Supabase:', err);
     }
   }
@@ -3068,10 +3295,11 @@ export async function saveSalesInvoice(inv, options = {}) {
   };
 
   if (postNow && !newInv.journalEntryId) {
+    const taxSettings = await fetchTaxSettings();
     const arCode = newInv.arAccountCode || mappings.find(m => m.mappingKey === 'default_ar')?.accountCode || '1-1003';
     const salesCode = newInv.salesAccountCode || mappings.find(m => m.mappingKey === 'default_sales')?.accountCode || '4-1001';
     const discCode = mappings.find(m => m.mappingKey === 'default_sales_discount')?.accountCode || '4-1100';
-    const ppnOutCode = mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
+    const ppnOutCode = taxSettings.ppnKeluaranAccountCode || mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
 
     const getName = (code, fb) => coaList.find(c => c.code === code)?.name || fb;
 
@@ -3122,6 +3350,7 @@ export async function saveSalesInvoice(inv, options = {}) {
       description: `Faktur Penjualan ${newInv.invoiceNumber} - ${newInv.customerName}: ${newInv.title}`,
       vendorOrCustomer: newInv.customerName,
       department: newInv.department || 'Marketing & Sales',
+      tourCode: newInv.tourCode || '',
       status: 'Posted',
       lines
     }, { currentUser, validate: true });
@@ -3484,5 +3713,336 @@ export async function saveCashBankTransaction(tx, options = {}) {
   setLocal(STORAGE_KEYS.CASH_BANK_TX, idx >= 0 ? local.map((t, i) => (i === idx ? newTx : t)) : [newTx, ...local]);
   return newTx;
 }
+
+// ==============================================================================
+// 11. MODUL TRAVEL ERP (MASTER TOUR, ITINERARY, BUDGET COSTING, BOOKING)
+// ==============================================================================
+const INITIAL_TOURS = [
+  {
+    id: 'tour-1',
+    tourCode: 'CNY-TEJO-1111-2026',
+    name: 'Wonderful Yunnan 10D8N (Kunming - Dali - Lijiang)',
+    category: 'International',
+    destination: 'Kunming, Dali, Lijiang (China)',
+    departureDate: '2026-11-11',
+    returnDate: '2026-11-20',
+    durationDays: 10,
+    quota: 40,
+    minGo: 15,
+    tourLeader: 'Budi Santoso (TL Senior)',
+    status: 'Open Booking'
+  },
+  {
+    id: 'tour-2',
+    tourCode: 'JPN-SAKU-0405-2026',
+    name: 'Japan Golden Route Sakura 8D6N',
+    category: 'International',
+    destination: 'Tokyo - Mt. Fuji - Kyoto - Osaka',
+    departureDate: '2026-04-05',
+    returnDate: '2026-04-12',
+    durationDays: 8,
+    quota: 30,
+    minGo: 15,
+    tourLeader: 'Sinta Wijaya',
+    status: 'Completed'
+  }
+];
+
+const INITIAL_TOUR_ITINERARIES = [
+  {
+    id: 'itin-tour-1',
+    tourCode: 'CNY-TEJO-1111-2026',
+    days: [
+      { dayNumber: 1, title: 'Jakarta – Kunming', activities: ['Penerbangan Jakarta menuju Kunming', 'Check In Hotel', 'Dinner'] },
+      { dayNumber: 2, title: 'Kunming – Dali', activities: ['Breakfast', 'Three Pagoda', 'Lunch', 'Dali Ancient Town', 'Dinner'] }
+    ]
+  }
+];
+
+const INITIAL_TOUR_BUDGETS = [
+  {
+    id: 'bdg-tour-1',
+    tourCode: 'CNY-TEJO-1111-2026',
+    status: 'Approved',
+    paxCount: 25,
+    targetMarginPercent: 25,
+    approvedBy: 'Direktur Keuangan',
+    approvedAt: '2026-10-01T10:00:00Z',
+    lines: [
+      { id: 'bl-1', category: 'Transport', productId: '', productName: 'Tiket Pesawat PP (CGK-KMG)', coaCode: '5-1001', vendorName: 'China Southern Airlines', costingMethod: 'Per Pax', qty: 25, unitPrice: 7500000 },
+      { id: 'bl-2', category: 'Transport', productId: '', productName: 'Bus Pariwisata Executive', coaCode: '5-1002', vendorName: 'PO ABC Transport', costingMethod: 'Per Group', qty: 1, unitPrice: 18000000 },
+      { id: 'bl-3', category: 'Hotel', productId: '', productName: 'Holiday Inn Kunming / Setaraf *4', coaCode: '5-1003', vendorName: 'Holiday Inn Kunming', costingMethod: 'Per Room', qty: 13, unitPrice: 3600000 },
+      { id: 'bl-4', category: 'Guide & TL', productId: '', productName: 'Tour Leader & Local Guide', coaCode: '5-1005', vendorName: 'Guide China Partner', costingMethod: 'Fixed', qty: 1, unitPrice: 12000000 }
+    ]
+  }
+];
+
+const INITIAL_TOUR_BOOKINGS = [
+  {
+    id: 'bk-1',
+    bookingNumber: 'BK-202610-001',
+    tourCode: 'CNY-TEJO-1111-2026',
+    customerName: 'PT Maju Bersama (Group Incentive)',
+    seats: 20,
+    pricePerPax: 12500000,
+    totalAmount: 250000000,
+    bookingDate: '2026-10-12',
+    status: 'Confirmed'
+  },
+  {
+    id: 'bk-2',
+    bookingNumber: 'BK-202610-002',
+    tourCode: 'CNY-TEJO-1111-2026',
+    customerName: 'Keluarga Hendra Gunawan',
+    seats: 8,
+    pricePerPax: 12500000,
+    totalAmount: 100000000,
+    bookingDate: '2026-10-15',
+    status: 'Confirmed'
+  }
+];
+
+export async function fetchTours() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('tours').select('*').order('departure_date', { ascending: false });
+      if (!error && data && data.length > 0) {
+        return data.map(t => ({
+          id: t.id,
+          tourCode: t.tour_code,
+          name: t.name,
+          category: t.category || 'International',
+          destination: t.destination || '',
+          departureDate: t.departure_date || '',
+          returnDate: t.return_date || '',
+          durationDays: Number(t.duration_days || 1),
+          quota: Number(t.quota || 0),
+          minGo: Number(t.min_go || 0),
+          tourLeader: t.tour_leader || '',
+          status: t.status || 'Draft'
+        }));
+      }
+    } catch (err) {
+      console.warn('Error fetching tours from Supabase:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOURS, null);
+  if (!local) {
+    setLocal(STORAGE_KEYS.TOURS, INITIAL_TOURS);
+    return INITIAL_TOURS;
+  }
+  return local;
+}
+
+export async function saveTour(tour) {
+  const id = tour.id || `tour-${Date.now()}`;
+  const newTour = { ...tour, id };
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tours').upsert({
+        id: newTour.id,
+        tour_code: newTour.tourCode,
+        name: newTour.name,
+        category: newTour.category || 'International',
+        destination: newTour.destination || '',
+        departure_date: newTour.departureDate || null,
+        return_date: newTour.returnDate || null,
+        duration_days: Number(newTour.durationDays || 1),
+        quota: Number(newTour.quota || 0),
+        min_go: Number(newTour.minGo || 0),
+        tour_leader: newTour.tourLeader || '',
+        status: newTour.status || 'Draft'
+      });
+    } catch (err) {
+      console.warn('Supabase upsert tour error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOURS, INITIAL_TOURS);
+  const idx = local.findIndex(t => t.id === id || t.tourCode === newTour.tourCode);
+  setLocal(STORAGE_KEYS.TOURS, idx >= 0 ? local.map((t, i) => (i === idx ? newTour : t)) : [newTour, ...local]);
+  return newTour;
+}
+
+export async function deleteTour(id) {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tours').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Supabase delete tour error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOURS, INITIAL_TOURS);
+  setLocal(STORAGE_KEYS.TOURS, local.filter(t => t.id !== id));
+}
+
+export async function fetchTourItineraries() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('tour_itineraries').select('*');
+      if (!error && data && data.length > 0) {
+        return data.map(r => ({ id: r.id, tourCode: r.tour_code, days: r.days || [] }));
+      }
+    } catch (err) {
+      console.warn('Error fetching tour_itineraries:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_ITINERARIES, null);
+  if (!local) {
+    setLocal(STORAGE_KEYS.TOUR_ITINERARIES, INITIAL_TOUR_ITINERARIES);
+    return INITIAL_TOUR_ITINERARIES;
+  }
+  return local;
+}
+
+export async function saveTourItinerary(itinerary) {
+  const id = itinerary.id || `itin-${itinerary.tourCode}`;
+  const newItem = { ...itinerary, id };
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tour_itineraries').upsert({
+        id: newItem.id,
+        tour_code: newItem.tourCode,
+        days: newItem.days || []
+      });
+    } catch (err) {
+      console.warn('Supabase upsert tour_itineraries error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_ITINERARIES, INITIAL_TOUR_ITINERARIES);
+  const idx = local.findIndex(i => i.tourCode === newItem.tourCode);
+  setLocal(STORAGE_KEYS.TOUR_ITINERARIES, idx >= 0 ? local.map((it, i) => (i === idx ? newItem : it)) : [newItem, ...local]);
+  return newItem;
+}
+
+export async function fetchTourBudgets() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('tour_budgets').select('*');
+      if (!error && data && data.length > 0) {
+        return data.map(r => ({
+          id: r.id,
+          tourCode: r.tour_code,
+          status: r.status || 'Draft',
+          paxCount: Number(r.pax_count || 1),
+          targetMarginPercent: Number(r.target_margin_percent || 25),
+          approvedBy: r.approved_by || '',
+          approvedAt: r.approved_at || null,
+          lines: r.lines || []
+        }));
+      }
+    } catch (err) {
+      console.warn('Error fetching tour_budgets:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_BUDGETS, null);
+  if (!local) {
+    setLocal(STORAGE_KEYS.TOUR_BUDGETS, INITIAL_TOUR_BUDGETS);
+    return INITIAL_TOUR_BUDGETS;
+  }
+  return local;
+}
+
+export async function saveTourBudget(budget) {
+  const id = budget.id || `bdg-${budget.tourCode}`;
+  const newBudget = { ...budget, id };
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tour_budgets').upsert({
+        id: newBudget.id,
+        tour_code: newBudget.tourCode,
+        status: newBudget.status || 'Draft',
+        pax_count: Number(newBudget.paxCount || 1),
+        target_margin_percent: Number(newBudget.targetMarginPercent || 25),
+        approved_by: newBudget.approvedBy || null,
+        approved_at: newBudget.approvedAt || null,
+        lines: newBudget.lines || []
+      });
+    } catch (err) {
+      console.warn('Supabase upsert tour_budgets error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_BUDGETS, INITIAL_TOUR_BUDGETS);
+  const idx = local.findIndex(b => b.tourCode === newBudget.tourCode);
+  setLocal(STORAGE_KEYS.TOUR_BUDGETS, idx >= 0 ? local.map((b, i) => (i === idx ? newBudget : b)) : [newBudget, ...local]);
+  return newBudget;
+}
+
+export async function fetchTourBookings() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('tour_bookings').select('*').order('booking_date', { ascending: false });
+      if (!error && data && data.length > 0) {
+        return data.map(b => ({
+          id: b.id,
+          bookingNumber: b.booking_number,
+          tourCode: b.tour_code,
+          customerName: b.customer_name,
+          seats: Number(b.seats || 1),
+          pricePerPax: Number(b.price_per_pax || 0),
+          totalAmount: Number(b.total_amount || 0),
+          bookingDate: b.booking_date,
+          status: b.status || 'Confirmed'
+        }));
+      }
+    } catch (err) {
+      console.warn('Error fetching tour_bookings:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, null);
+  if (!local) {
+    setLocal(STORAGE_KEYS.TOUR_BOOKINGS, INITIAL_TOUR_BOOKINGS);
+    return INITIAL_TOUR_BOOKINGS;
+  }
+  return local;
+}
+
+export async function saveTourBooking(booking) {
+  const id = booking.id || `bk-${Date.now()}`;
+  const newBooking = { ...booking, id };
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tour_bookings').upsert({
+        id: newBooking.id,
+        booking_number: newBooking.bookingNumber,
+        tour_code: newBooking.tourCode,
+        customer_name: newBooking.customerName,
+        seats: Number(newBooking.seats || 1),
+        price_per_pax: Number(newBooking.pricePerPax || 0),
+        total_amount: Number(newBooking.totalAmount || 0),
+        booking_date: newBooking.bookingDate,
+        status: newBooking.status || 'Confirmed'
+      });
+    } catch (err) {
+      console.warn('Supabase upsert tour_bookings error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, INITIAL_TOUR_BOOKINGS);
+  const idx = local.findIndex(b => b.id === id);
+  setLocal(STORAGE_KEYS.TOUR_BOOKINGS, idx >= 0 ? local.map((b, i) => (i === idx ? newBooking : b)) : [newBooking, ...local]);
+  return newBooking;
+}
+
+export async function deleteTourBooking(id) {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('tour_bookings').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Supabase delete tour_bookings error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, INITIAL_TOUR_BOOKINGS);
+  setLocal(STORAGE_KEYS.TOUR_BOOKINGS, local.filter(b => b.id !== id));
+}
+
 
 

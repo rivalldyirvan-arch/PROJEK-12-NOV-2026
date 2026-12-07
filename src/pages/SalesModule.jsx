@@ -18,6 +18,8 @@ export default function SalesModule({
   customers = [],
   coaList = [],
   coaMappings = [],
+  tourList = [],
+  taxSettings = null,
   onRefresh,
   showToast
 }) {
@@ -39,7 +41,8 @@ export default function SalesModule({
     subtotal: 0,
     discount: 0,
     ppnRate: 11,
-    salesAccountCode: '4-1001'
+    salesAccountCode: '4-1001',
+    tourCode: ''
   });
 
   const [custForm, setCustForm] = useState({
@@ -342,6 +345,20 @@ export default function SalesModule({
                 )}
               </div>
               <div>
+                <label className="block font-bold text-slate-700 mb-1">Tour Code (Project / Job Costing ID)</label>
+                <SearchableSelect
+                  clearable
+                  options={tourList.map(t => ({
+                    value: t.tourCode,
+                    label: `${t.tourCode} - ${t.name}`
+                  }))}
+                  value={invForm.tourCode || ''}
+                  onChange={(val) => setInvForm({ ...invForm, tourCode: val })}
+                  placeholder="-- Pilih Tour Code (Opsional) --"
+                  size="sm"
+                />
+              </div>
+              <div>
                 <label className="block font-bold text-slate-700 mb-1">Keterangan / Jasa / Barang Dijual *</label>
                 <input type="text" value={invForm.title} onChange={(e) => setInvForm({ ...invForm, title: e.target.value })} placeholder="Contoh: Jasa Implementasi Sistem ERP Q4" className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
               </div>
@@ -364,13 +381,24 @@ export default function SalesModule({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">PPN (%)</label>
-                  <select value={invForm.ppnRate} onChange={(e) => setInvForm({ ...invForm, ppnRate: Number(e.target.value) })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg">
-                    <option value={11}>11%</option>
+                  <select value={invForm.ppnRate} onChange={(e) => setInvForm({ ...invForm, ppnRate: Number(e.target.value) })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold">
+                    <option value={11}>11% (Standar)</option>
+                    <option value={1.1}>1.1% (Tarif Tertentu)</option>
                     <option value={12}>12%</option>
                     <option value={0}>0% (Non-PPN)</option>
                   </select>
                 </div>
               </div>
+              {invForm.ppnRate > 0 && (() => {
+                const ppnCode = taxSettings?.ppnKeluaranAccountCode || coaMappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
+                const ppnAcc = coaList.find(c => c.code === ppnCode);
+                return (
+                  <div className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-800 flex justify-between items-center">
+                    <span>COA Hutang PPN (Kredit — dari Pengaturan Pajak):</span>
+                    <span className="font-mono font-bold">{ppnCode}{ppnAcc ? ` — ${ppnAcc.name}` : ''}</span>
+                  </div>
+                );
+              })()}
               <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex justify-between font-bold text-emerald-900">
                 <span>Total Tagihan (Piutang Usaha):</span>
                 <span className="font-mono text-sm">{formatRupiah(invTotal)}</span>

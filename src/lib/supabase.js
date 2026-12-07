@@ -2,8 +2,8 @@ import { createClient } from '@supabase/supabase-js';
 
 // Retrieve credentials: prioritize .env, fallback to localStorage
 const getStoredCredentials = () => {
-  const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-  const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  const envUrl = (import.meta.env?.VITE_SUPABASE_URL || '').trim();
+  const envKey = (import.meta.env?.VITE_SUPABASE_ANON_KEY || '').trim();
   
   const localUrl = (localStorage.getItem('app_supabase_url') || '').trim();
   const localKey = (localStorage.getItem('app_supabase_key') || '').trim();
