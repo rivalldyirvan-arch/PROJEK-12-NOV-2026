@@ -22,7 +22,7 @@ export default function Navbar({
   };
 
   return (
-    <header className="h-16 flex-shrink-0 bg-white border-b border-slate-200 sticky top-0 z-30 flex items-center justify-between px-4 sm:px-6 shadow-xs">
+    <header className="erp-topbar h-16 flex-shrink-0 bg-white border-b border-slate-200 sticky top-0 z-30 flex items-center justify-between px-4 sm:px-6 shadow-xs">
       {/* Left: Mobile Drawer Button, Brand & Active Page Title */}
       <div className="flex items-center space-x-3 min-w-0">
         {onOpenMobileMenu && (

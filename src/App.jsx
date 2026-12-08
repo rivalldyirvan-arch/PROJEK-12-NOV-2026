@@ -24,8 +24,10 @@ import FinancialStatementsModule from './pages/FinancialStatementsModule';
 import SystemValidationModule from './pages/SystemValidationModule';
 import TourModule from './pages/TourModule';
 import TourReportsModule from './pages/TourReportsModule';
+import DesignStudioModule from './pages/DesignStudioModule';
 import LoginPage from './pages/LoginPage';
 import { AuthProvider, useAuth } from './lib/authContext';
+import { ThemeProvider, useTheme } from './lib/themeContext';
 import { 
   fetchCOA, 
   fetchVendors, 
@@ -57,6 +59,7 @@ import {
 
 function MainAppContent() {
   const { isAuthenticated, loading: authLoading } = useAuth();
+  const { activePrefs, isPreviewing, activePreset, cancelPreview, applyPrefs } = useTheme();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
   const [isSupabaseActive, setIsSupabaseActive] = useState(false);
@@ -226,14 +229,14 @@ function MainAppContent() {
   };
 
   return (
-    <div className="h-screen w-screen overflow-hidden bg-slate-100 flex font-sans">
+    <div className="erp-shell h-screen w-screen overflow-hidden bg-slate-100 flex font-sans">
       {/* Fixed Left Sidebar (Expand / Collapse / Mobile Drawer) */}
       <Sidebar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onOpenSupabaseModal={() => setIsSupabaseModalOpen(true)}
         stats={stats}
-        isCollapsed={isSidebarCollapsed}
+        isCollapsed={isSidebarCollapsed || activePrefs?.sidebarMode === 'collapsed' || activePrefs?.sidebarMode === 'icon-only'}
         onToggleCollapse={handleToggleSidebar}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
@@ -481,10 +484,41 @@ function MainAppContent() {
               {activeTab === 'users' && (
                 <UserModule showToast={showToast} />
               )}
+
+              {activeTab === 'design-studio' && (
+                <DesignStudioModule showToast={showToast} />
+              )}
             </>
           )}
         </main>
       </div>
+
+      {/* Global Floating Preview Bar (visible on any module when previewing a theme) */}
+      {isPreviewing && activeTab !== 'design-studio' && (
+        <div className="fixed bottom-4 right-4 z-50 bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 flex items-center gap-3 text-xs">
+          <span>Preview: <strong>{activePreset?.name}</strong></span>
+          <button
+            type="button"
+            onClick={() => {
+              cancelPreview();
+              showToast('Preview dibatalkan.', 'info');
+            }}
+            className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              applyPrefs(activePrefs);
+              showToast(`Desain "${activePreset?.name}" diterapkan!`, 'success');
+            }}
+            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 rounded-lg font-bold"
+          >
+            Terapkan
+          </button>
+        </div>
+      )}
 
       {/* Supabase Config & SQL Script Modal */}
       <SupabaseConfigModal 
@@ -502,7 +536,9 @@ function MainAppContent() {
 export default function App() {
   return (
     <AuthProvider>
-      <MainAppContent />
+      <ThemeProvider>
+        <MainAppContent />
+      </ThemeProvider>
     </AuthProvider>
   );
 }

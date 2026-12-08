@@ -34,6 +34,7 @@ import {
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
 import { executePurchasePayment, getVendorDeposit } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
+import { useTheme } from '../lib/themeContext';
 import {
   buildIncomeStatement,
   buildBalanceSheet,
@@ -52,6 +53,8 @@ export default function Dashboard({
   showToast
 }) {
   const { currentUser, hasPermission } = useAuth();
+  const { activePrefs } = useTheme();
+  const widgets = activePrefs?.dashboardWidgets || {};
 
   // ── KPI Akuntansi dari Jurnal Aktual ──────────────────────────────────
   const startDate = `${new Date().getFullYear()}-01-01`;
@@ -387,6 +390,7 @@ export default function Dashboard({
       </div>
 
       {/* Top 4 Metrics Cards */}
+      {widgets.kpiCards !== false && (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
         {/* Card 1: Kas & Bank */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition">
@@ -508,8 +512,10 @@ export default function Dashboard({
           </div>
         </div>
       </div>
+      )}
 
       {/* KPI Siklus Akuntansi Real-Time (dari Jurnal Aktual) */}
+      {widgets.financialOverview !== false && (
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
@@ -570,10 +576,12 @@ export default function Dashboard({
           </div>
         </div>
       </div>
+      )}
 
       {/* Main Grid: Breakdown Pajak & Recent Purchase Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Recent Purchase Requisitions */}
+        {widgets.recentTransactions !== false && (
         <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div>
@@ -631,8 +639,10 @@ export default function Dashboard({
             })}
           </div>
         </div>
+        )}
 
         {/* Right Col: Rekapitulasi Pajak PPh 21/22/23/25/4(2) */}
+        {widgets.chartsAnalytics !== false && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
@@ -732,6 +742,7 @@ export default function Dashboard({
             </p>
           </div>
         </div>
+        )}
       </div>
 
       {/* Modal Detail Pengajuan Belum Terbayarkan */}

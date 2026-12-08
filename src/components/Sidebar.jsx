@@ -26,7 +26,8 @@ import {
   MapPin,
   ChevronDown,
   ChevronRight,
-  Settings
+  Settings,
+  Palette
 } from 'lucide-react';
 import { useAuth } from '../lib/authContext';
 
@@ -51,7 +52,8 @@ export const ERP_MENU_LABELS = {
   'tax-settings': 'Pengaturan Pajak (COA PPN & PPh)',
   'assets': '5. Aset Tetap (Fixed Assets)',
   'tax-calculator': 'Kalkulator Pajak DJP',
-  'users': '6. Master User & Role'
+  'users': '6. Master User & Role',
+  'design-studio': 'Tampilan & Personalisasi (Design Studio)'
 };
 
 export default function Sidebar({
@@ -255,6 +257,14 @@ export default function Sidebar({
       title: 'Pengaturan',
       items: [
         {
+          id: 'design-studio',
+          label: 'Tampilan & Personalisasi',
+          sub: 'Design Studio (10 Tema)',
+          icon: Palette,
+          badge: 'Studio',
+          badgeColor: 'bg-indigo-100 text-indigo-800'
+        },
+        {
           id: 'users',
           label: '6. Master User & Role',
           sub: 'Manajemen RBAC',
@@ -335,11 +345,12 @@ export default function Sidebar({
                         type="button"
                         onClick={() => handleSelectMenu(item.id)}
                         title={collapsedMode ? `${group.title}: ${item.label}` : undefined}
+                        style={isActive ? { backgroundColor: 'var(--erp-accent, #059669)', color: '#ffffff' } : undefined}
                         className={`group relative w-full flex items-center ${
                           collapsedMode ? 'justify-center px-2 py-2.5' : 'justify-between px-3 py-2'
                         } rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                           isActive
-                            ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/30'
+                            ? 'text-white shadow-lg'
                             : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
                         }`}
                       >
@@ -430,7 +441,7 @@ export default function Sidebar({
     <>
       {/* Desktop & Tablet Fixed Sidebar (100vh) */}
       <aside
-        className={`hidden md:flex flex-col flex-shrink-0 h-screen bg-slate-900 text-slate-300 border-r border-slate-800 select-none transition-all duration-200 ${
+        className={`erp-sidebar hidden md:flex flex-col flex-shrink-0 h-screen bg-slate-900 text-slate-300 border-r border-slate-800 select-none transition-all duration-200 ${
           isCollapsed ? 'w-[72px]' : 'w-[272px]'
         }`}
       >
@@ -444,7 +455,7 @@ export default function Sidebar({
             className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 w-[272px] max-w-[85vw] h-screen bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 select-none shadow-2xl">
+          <aside className="erp-sidebar relative z-10 w-[272px] max-w-[85vw] h-screen bg-slate-900 text-slate-300 flex flex-col border-r border-slate-800 select-none shadow-2xl">
             {renderSidebarBody(false)}
           </aside>
         </div>
