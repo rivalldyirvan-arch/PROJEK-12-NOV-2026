@@ -25,10 +25,17 @@ import {
 } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
 import SearchableSelect from '../components/SearchableSelect';
+import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
+import {
+  loadInvoiceTemplateSettings,
+  computeInvoiceDisplayStatus,
+  buildInvoiceSnapshot
+} from '../lib/invoiceTemplateService';
 
 export default function SalesModule({
   salesInvoices = [],
   customers = [],
+  productList = [],
   coaList = [],
   coaMappings = [],
   tourList = [],
@@ -59,12 +66,17 @@ export default function SalesModule({
     dueDate: today,
     customerId: '',
     customerName: '',
+    billingAddress: '',
     title: '',
     subtotal: 0,
     discount: 0,
     ppnRate: 11,
     salesAccountCode: '4-1001',
-    tourCode: ''
+    tourCode: '',
+    salesOrderId: '',
+    bookingId: '',
+    bankAccountId: '',
+    items: []
   });
 
   const [custForm, setCustForm] = useState({
@@ -147,18 +159,24 @@ export default function SalesModule({
 
   const handleOpenCreateInvoice = () => {
     setEditingInvoice(null);
+    const tpl = loadInvoiceTemplateSettings();
     setInvForm({
       invoiceNumber: `INV-${today.slice(0, 7).replace('-', '')}-${String(salesInvoices.length + 1).padStart(3, '0')}`,
       invoiceDate: today,
       dueDate: today,
       customerId: '',
       customerName: '',
+      billingAddress: '',
       title: '',
       subtotal: 0,
       discount: 0,
       ppnRate: 11,
       salesAccountCode: '4-1001',
-      tourCode: ''
+      tourCode: '',
+      salesOrderId: '',
+      bookingId: '',
+      bankAccountId: tpl.defaultBankId || '',
+      items: []
     });
     setIsInvoiceModalOpen(true);
   };
@@ -171,14 +189,78 @@ export default function SalesModule({
       dueDate: inv.dueDate || inv.invoiceDate || today,
       customerId: inv.customerId || '',
       customerName: inv.customerName || '',
+      billingAddress: inv.billingAddress || '',
       title: inv.title || '',
       subtotal: Number(inv.subtotal || 0),
       discount: Number(inv.discount || 0),
       ppnRate: Number(inv.ppnRate ?? 11),
       salesAccountCode: inv.salesAccountCode || '4-1001',
-      tourCode: inv.tourCode || ''
+      tourCode: inv.tourCode || '',
+      salesOrderId: inv.salesOrderId || '',
+      bookingId: inv.bookingId || '',
+      bankAccountId: inv.bankAccountId || '',
+      items: Array.isArray(inv.items) ? inv.items : []
     });
     setIsInvoiceModalOpen(true);
+  };
+
+  const handleAddProductItem = (prodId) => {
+    const prod = productList.find(p => p.id === prodId);
+    if (!prod) return;
+    const price = Number(prod.sellingPrice || prod.purchasePrice || 0);
+    const newItem = {
+      productId: prod.id,
+      code: prod.code || '-',
+      description: prod.name || '',
+      qty: 1,
+      unit: prod.unit || 'Unit',
+      unitPrice: price,
+      discount: 0,
+      amount: price
+    };
+    const nextItems = [...(invForm.items || []), newItem];
+    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 1) * Number(it.unitPrice || 0), 0);
+    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
+    setInvForm(prev => ({
+      ...prev,
+      items: nextItems,
+      subtotal: nextSub,
+      discount: nextDisc,
+      title: prev.title || newItem.description,
+      salesAccountCode: prod.salesAccountCode || prev.salesAccountCode
+    }));
+  };
+
+  const handleUpdateInvoiceItem = (idx, field, val) => {
+    const nextItems = (invForm.items || []).map((it, i) => {
+      if (i !== idx) return it;
+      const updated = { ...it, [field]: val };
+      const q = Number(updated.qty || 0);
+      const p = Number(updated.unitPrice || 0);
+      const d = Number(updated.discount || 0);
+      updated.amount = Math.max(0, q * p - d);
+      return updated;
+    });
+    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0);
+    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
+    setInvForm(prev => ({
+      ...prev,
+      items: nextItems,
+      subtotal: nextSub,
+      discount: nextDisc
+    }));
+  };
+
+  const handleRemoveInvoiceItem = (idx) => {
+    const nextItems = (invForm.items || []).filter((_, i) => i !== idx);
+    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0);
+    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
+    setInvForm(prev => ({
+      ...prev,
+      items: nextItems,
+      subtotal: nextItems.length > 0 ? nextSub : prev.subtotal,
+      discount: nextItems.length > 0 ? nextDisc : prev.discount
+    }));
   };
 
   const handleSaveInvoice = async (postNow) => {
@@ -186,23 +268,38 @@ export default function SalesModule({
       alert('Pelanggan, judul/keperluan penjualan, dan nominal subtotal wajib diisi.');
       return;
     }
+    const duplicate = salesInvoices.find(
+      s => s.invoiceNumber?.trim().toLowerCase() === invForm.invoiceNumber.trim().toLowerCase() && s.id !== editingInvoice?.id
+    );
+    if (duplicate) {
+      alert(`Nomor invoice "${invForm.invoiceNumber}" sudah digunakan. Gunakan nomor invoice unik.`);
+      return;
+    }
     setIsSubmitting(true);
     try {
       const isPostedEdit = editingInvoice && editingInvoice.status !== 'Draft';
-      const payload = editingInvoice
+      const custObj = customers.find(c => c.id === invForm.customerId || c.name === invForm.customerName);
+      const baseData = editingInvoice
         ? {
             ...editingInvoice,
             ...invForm,
-            // Jika sudah terposting, pertahankan nominal & status agar tidak merusak jurnal yang sudah diposting
             subtotal: isPostedEdit ? editingInvoice.subtotal : Number(invForm.subtotal),
             discount: isPostedEdit ? editingInvoice.discount : Number(invForm.discount),
             ppnRate: isPostedEdit ? editingInvoice.ppnRate : Number(invForm.ppnRate),
             dpp: isPostedEdit ? editingInvoice.dpp : invDpp,
             ppnAmount: isPostedEdit ? editingInvoice.ppnAmount : invPpn,
             totalAmount: isPostedEdit ? editingInvoice.totalAmount : invTotal,
-            salesAccountCode: isPostedEdit ? editingInvoice.salesAccountCode : invForm.salesAccountCode
+            salesAccountCode: isPostedEdit ? editingInvoice.salesAccountCode : invForm.salesAccountCode,
+            items: isPostedEdit ? editingInvoice.items : invForm.items
           }
         : { ...invForm, dpp: invDpp, ppnAmount: invPpn, totalAmount: invTotal };
+
+      const payload = {
+        ...baseData,
+        snapshot: isPostedEdit && editingInvoice.snapshot
+          ? editingInvoice.snapshot
+          : buildInvoiceSnapshot({ invoice: baseData, customer: custObj })
+      };
 
       await saveSalesInvoice(payload, {
         postNow: isPostedEdit ? false : postNow,
@@ -489,14 +586,21 @@ export default function SalesModule({
                       <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">{formatRupiah(inv.totalAmount)}</td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-amber-700">{formatRupiah(inv.remainingAmount)}</td>
                       <td className="py-3 px-4 text-center">
-                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          inv.status === 'Lunas' ? 'bg-teal-100 text-teal-800'
-                          : inv.status === 'Void/Cancelled' ? 'bg-rose-100 text-rose-800'
-                          : inv.status === 'Posted' || inv.status === 'Issued' || inv.status === 'Sebagian Dibayar' ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-slate-100 text-slate-700'
-                        }`}>
-                          {inv.status}
-                        </span>
+                        {(() => {
+                          const dispStatus = computeInvoiceDisplayStatus(inv, today);
+                          const badgeCls =
+                            dispStatus === 'Lunas' ? 'bg-teal-100 text-teal-800'
+                            : dispStatus === 'Dibatalkan' ? 'bg-slate-200 text-slate-700'
+                            : dispStatus === 'Jatuh Tempo' ? 'bg-rose-100 text-rose-800'
+                            : dispStatus === 'Dibayar Sebagian' || dispStatus === 'Menunggu Persetujuan' ? 'bg-amber-100 text-amber-800'
+                            : dispStatus === 'Belum Dibayar' ? 'bg-orange-100 text-orange-800'
+                            : 'bg-slate-100 text-slate-700';
+                          return (
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}`}>
+                              {dispStatus}
+                            </span>
+                          );
+                        })()}
                         {inv.journalEntryNumber && <div className="text-[10px] font-mono text-indigo-700 mt-0.5">{inv.journalEntryNumber}</div>}
                       </td>
                       <td className="py-3 px-4 text-center">
@@ -651,24 +755,97 @@ export default function SalesModule({
                   <input type="text" placeholder="Nama Pelanggan / Perusahaan" value={invForm.customerName} onChange={(e) => setInvForm({ ...invForm, customerName: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
                 )}
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Tour Code (Project / Job Costing ID)</label>
+                  <SearchableSelect
+                    clearable
+                    options={tourList.map(t => ({
+                      value: t.tourCode,
+                      label: `${t.tourCode} - ${t.name}`
+                    }))}
+                    value={invForm.tourCode || ''}
+                    onChange={(val) => setInvForm({ ...invForm, tourCode: val })}
+                    placeholder="-- Pilih Tour Code (Opsional) --"
+                    size="sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ref. Sales Order / Booking</label>
+                  <input
+                    type="text"
+                    value={invForm.salesOrderId || invForm.bookingId || ''}
+                    onChange={(e) => setInvForm({ ...invForm, salesOrderId: e.target.value })}
+                    placeholder="Contoh: SO-202612-001"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Tour Code (Project / Job Costing ID)</label>
-                <SearchableSelect
-                  clearable
-                  options={tourList.map(t => ({
-                    value: t.tourCode,
-                    label: `${t.tourCode} - ${t.name}`
-                  }))}
-                  value={invForm.tourCode || ''}
-                  onChange={(val) => setInvForm({ ...invForm, tourCode: val })}
-                  placeholder="-- Pilih Tour Code (Opsional) --"
-                  size="sm"
+                <label className="block font-bold text-slate-700 mb-1">Alamat Penagihan (Billing Address)</label>
+                <input
+                  type="text"
+                  value={invForm.billingAddress || ''}
+                  onChange={(e) => setInvForm({ ...invForm, billingAddress: e.target.value })}
+                  placeholder="Otomatis dari Master Pelanggan atau isi manual..."
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Keterangan / Jasa / Barang Dijual *</label>
+                <label className="block font-bold text-slate-700 mb-1">Keterangan / Judul Faktur *</label>
                 <input type="text" value={invForm.title} onChange={(e) => setInvForm({ ...invForm, title: e.target.value })} placeholder="Contoh: Jasa Implementasi Sistem ERP Q4" className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
               </div>
+
+              {/* Rincian Item Produk & Jasa (Opsional Multi-Baris) */}
+              {(!editingInvoice || editingInvoice.status === 'Draft') && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-slate-700">Rincian Item Penjualan ({(invForm.items || []).length} baris)</span>
+                    <div className="flex items-center gap-2">
+                      {productList.length > 0 && (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) handleAddProductItem(e.target.value);
+                          }}
+                          className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-semibold"
+                        >
+                          <option value="">+ Tambah dari Produk/Jasa...</option>
+                          {productList.map(p => (
+                            <option key={p.id} value={p.id}>{p.code} - {p.name}</option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setInvForm(prev => ({
+                            ...prev,
+                            items: [...(prev.items || []), { code: '-', description: '', qty: 1, unit: 'Paket', unitPrice: 0, discount: 0, amount: 0 }]
+                          }))
+                        }
+                        className="px-2.5 py-1 bg-slate-800 text-white rounded-lg text-[11px] font-bold hover:bg-slate-900"
+                      >
+                        + Baris Manual
+                      </button>
+                    </div>
+                  </div>
+                  {(invForm.items || []).length > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {invForm.items.map((it, idx) => (
+                        <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded-lg border border-slate-200">
+                          <input type="text" placeholder="Kode" value={it.code} onChange={(e) => handleUpdateInvoiceItem(idx, 'code', e.target.value)} className="col-span-2 px-2 py-1 border rounded font-mono text-[11px]" />
+                          <input type="text" placeholder="Deskripsi" value={it.description} onChange={(e) => handleUpdateInvoiceItem(idx, 'description', e.target.value)} className="col-span-4 px-2 py-1 border rounded text-[11px]" />
+                          <input type="number" placeholder="Qty" value={it.qty} onChange={(e) => handleUpdateInvoiceItem(idx, 'qty', e.target.value)} className="col-span-1 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
+                          <input type="number" placeholder="Harga" value={it.unitPrice} onChange={(e) => handleUpdateInvoiceItem(idx, 'unitPrice', e.target.value)} className="col-span-2 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
+                          <input type="number" placeholder="Disc" value={it.discount} onChange={(e) => handleUpdateInvoiceItem(idx, 'discount', e.target.value)} className="col-span-2 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
+                          <button type="button" onClick={() => handleRemoveInvoiceItem(idx)} className="col-span-1 text-rose-600 hover:bg-rose-50 p-1 rounded text-center font-bold">×</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Akun Pendapatan (Kredit)</label>
                 <SearchableSelect
@@ -774,182 +951,23 @@ export default function SalesModule({
         </div>
       )}
 
-      {/* Modal View Detail Invoice */}
-      {viewModalInvoice && (() => {
-        const cust = customers.find(c => c.id === viewModalInvoice.customerId || c.name === viewModalInvoice.customerName);
-        const payments = Array.isArray(viewModalInvoice.paymentHistory) ? viewModalInvoice.paymentHistory : [];
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
-              <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
-                <div>
-                  <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Sales Invoice</div>
-                  <h3 className="text-base font-bold font-mono">{viewModalInvoice.invoiceNumber}</h3>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                    viewModalInvoice.status === 'Lunas' ? 'bg-teal-500/20 text-teal-200'
-                    : viewModalInvoice.status === 'Void/Cancelled' ? 'bg-rose-500/20 text-rose-200'
-                    : 'bg-emerald-500/20 text-emerald-200'
-                  }`}>
-                    {viewModalInvoice.status}
-                  </span>
-                  <button type="button" onClick={() => setViewModalInvoice(null)} className="p-1 hover:bg-slate-800 rounded-lg"><X className="w-4 h-4" /></button>
-                </div>
-              </div>
-
-              <div className="p-6 space-y-5 text-xs overflow-y-auto">
-                {/* Info Header */}
-                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  <div>
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">Ditagihkan Kepada</div>
-                    <div className="text-sm font-bold text-slate-900 mt-0.5">{viewModalInvoice.customerName}</div>
-                    {cust?.npwp && <div className="text-[11px] text-slate-500 font-mono mt-0.5">NPWP: {cust.npwp}</div>}
-                    {(cust?.phone || cust?.email) && <div className="text-[11px] text-slate-500">{cust.phone || cust.email}</div>}
-                  </div>
-                  <div className="text-right space-y-1">
-                    <div><span className="text-slate-500">Tanggal Faktur:</span> <strong className="text-slate-800">{formatDateIndo(viewModalInvoice.invoiceDate)}</strong></div>
-                    {viewModalInvoice.dueDate && <div><span className="text-slate-500">Jatuh Tempo:</span> <strong className="text-slate-800">{formatDateIndo(viewModalInvoice.dueDate)}</strong></div>}
-                    {viewModalInvoice.tourCode && <div><span className="text-slate-500">Tour Code:</span> <strong className="font-mono text-indigo-700">{viewModalInvoice.tourCode}</strong></div>}
-                    {viewModalInvoice.journalEntryNumber && <div><span className="text-slate-500">No. Jurnal:</span> <strong className="font-mono text-indigo-700">{viewModalInvoice.journalEntryNumber}</strong></div>}
-                  </div>
-                </div>
-
-                {/* Void info */}
-                {viewModalInvoice.status === 'Void/Cancelled' && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800">
-                    <strong>Faktur Dibatalkan (Void)</strong>
-                    {viewModalInvoice.voidReason && <div className="mt-0.5">Alasan: {viewModalInvoice.voidReason}</div>}
-                  </div>
-                )}
-
-                {/* Detail Tagihan */}
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left">
-                    <thead className="bg-slate-100 text-[10px] font-bold text-slate-600 uppercase">
-                      <tr>
-                        <th className="py-2.5 px-4">Keterangan / Deskripsi</th>
-                        <th className="py-2.5 px-4 text-right">Jumlah</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      <tr>
-                        <td className="py-3 px-4 font-semibold text-slate-800">{viewModalInvoice.title}</td>
-                        <td className="py-3 px-4 text-right font-mono">{formatRupiah(viewModalInvoice.subtotal)}</td>
-                      </tr>
-                      {Number(viewModalInvoice.discount || 0) > 0 && (
-                        <tr>
-                          <td className="py-2 px-4 text-slate-500">Diskon</td>
-                          <td className="py-2 px-4 text-right font-mono text-rose-600">- {formatRupiah(viewModalInvoice.discount)}</td>
-                        </tr>
-                      )}
-                      <tr className="bg-slate-50/70">
-                        <td className="py-2 px-4 font-semibold text-slate-700">Dasar Pengenaan Pajak (DPP)</td>
-                        <td className="py-2 px-4 text-right font-mono font-semibold">{formatRupiah(viewModalInvoice.dpp)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-4 text-slate-600">PPN ({viewModalInvoice.ppnRate || 0}%)</td>
-                        <td className="py-2 px-4 text-right font-mono">{formatRupiah(viewModalInvoice.ppnAmount)}</td>
-                      </tr>
-                      <tr className="bg-emerald-50 font-bold text-emerald-950">
-                        <td className="py-3 px-4">Total Tagihan</td>
-                        <td className="py-3 px-4 text-right font-mono text-sm">{formatRupiah(viewModalInvoice.totalAmount)}</td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 px-4 text-slate-600">Sudah Dibayar</td>
-                        <td className="py-2 px-4 text-right font-mono text-emerald-700 font-semibold">{formatRupiah(viewModalInvoice.paidAmount)}</td>
-                      </tr>
-                      <tr className="bg-amber-50/70 font-bold">
-                        <td className="py-2.5 px-4 text-amber-900">Sisa Piutang</td>
-                        <td className="py-2.5 px-4 text-right font-mono text-amber-800">{formatRupiah(viewModalInvoice.remainingAmount)}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Riwayat Pembayaran */}
-                <div>
-                  <h4 className="font-bold text-slate-700 mb-2">Riwayat Penerimaan Pembayaran ({payments.length})</h4>
-                  {payments.length === 0 ? (
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-400 text-center">Belum ada pembayaran diterima.</div>
-                  ) : (
-                    <div className="border border-slate-200 rounded-xl overflow-hidden">
-                      <table className="w-full text-left text-[11px]">
-                        <thead className="bg-slate-50 text-slate-500 uppercase font-bold">
-                          <tr>
-                            <th className="py-2 px-3">Tanggal</th>
-                            <th className="py-2 px-3">No. Referensi</th>
-                            <th className="py-2 px-3">Kas / Bank</th>
-                            <th className="py-2 px-3">Jurnal</th>
-                            <th className="py-2 px-3 text-right">Nominal</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {payments.map((p, idx) => (
-                            <tr key={p.id || idx}>
-                              <td className="py-2 px-3">{formatDateIndo(p.paymentDate)}</td>
-                              <td className="py-2 px-3 font-mono">{p.referenceNo || '-'}</td>
-                              <td className="py-2 px-3">{p.cashAccountCode} - {p.cashAccountName}</td>
-                              <td className="py-2 px-3 font-mono text-indigo-700">{p.journalEntryNumber || '-'}</td>
-                              <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">{formatRupiah(p.amount)}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Footer Actions */}
-              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
-                <button type="button" onClick={() => window.print()} className="px-3.5 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold flex items-center gap-1.5">
-                  <Printer className="w-3.5 h-3.5" /> Cetak
-                </button>
-                <div className="flex items-center gap-2">
-                  {viewModalInvoice.status !== 'Void/Cancelled' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const inv = viewModalInvoice;
-                        setViewModalInvoice(null);
-                        handleOpenEditInvoice(inv);
-                      }}
-                      className="px-3.5 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-lg text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" /> Edit
-                    </button>
-                  )}
-                  {viewModalInvoice.status === 'Draft' && (
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteDraftInvoice(viewModalInvoice)}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Hapus Draft
-                    </button>
-                  )}
-                  {viewModalInvoice.status !== 'Draft' && viewModalInvoice.status !== 'Void/Cancelled' && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setVoidModalInvoice(viewModalInvoice);
-                        setVoidReason('');
-                      }}
-                      className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Ban className="w-3.5 h-3.5" /> Void Invoice
-                    </button>
-                  )}
-                  <button type="button" onClick={() => setViewModalInvoice(null)} className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold">
-                    Tutup
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Modal View & Print/PDF Invoice Profesional */}
+      {viewModalInvoice && (
+        <SalesInvoicePrintModal
+          invoice={viewModalInvoice}
+          customer={customers.find(c => c.id === viewModalInvoice.customerId || c.name === viewModalInvoice.customerName)}
+          onClose={() => setViewModalInvoice(null)}
+          onEdit={(inv) => {
+            setViewModalInvoice(null);
+            handleOpenEditInvoice(inv);
+          }}
+          onDeleteDraft={(inv) => handleDeleteDraftInvoice(inv)}
+          onVoid={(inv) => {
+            setVoidModalInvoice(inv);
+            setVoidReason('');
+          }}
+        />
+      )}
 
       {/* Modal Konfirmasi Void Invoice */}
       {voidModalInvoice && (

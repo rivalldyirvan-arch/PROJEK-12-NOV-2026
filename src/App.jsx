@@ -25,6 +25,7 @@ import SystemValidationModule from './pages/SystemValidationModule';
 import TourModule from './pages/TourModule';
 import TourReportsModule from './pages/TourReportsModule';
 import DesignStudioModule from './pages/DesignStudioModule';
+import DocumentTemplateSettingsModule from './pages/DocumentTemplateSettingsModule';
 import LoginPage from './pages/LoginPage';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ThemeProvider, useTheme } from './lib/themeContext';
@@ -409,6 +410,7 @@ function MainAppContent() {
                 <SalesModule 
                   salesInvoices={salesInvoices}
                   customers={customers}
+                  productList={productList}
                   coaList={coaList}
                   coaMappings={coaMappings}
                   tourList={tourList}
@@ -487,6 +489,10 @@ function MainAppContent() {
 
               {activeTab === 'design-studio' && (
                 <DesignStudioModule showToast={showToast} />
+              )}
+
+              {activeTab === 'document-templates' && (
+                <DocumentTemplateSettingsModule showToast={showToast} />
               )}
             </>
           )}

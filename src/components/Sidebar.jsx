@@ -53,7 +53,8 @@ export const ERP_MENU_LABELS = {
   'assets': '5. Aset Tetap (Fixed Assets)',
   'tax-calculator': 'Kalkulator Pajak DJP',
   'users': '6. Master User & Role',
-  'design-studio': 'Tampilan & Personalisasi (Design Studio)'
+  'design-studio': 'Tampilan & Personalisasi (Design Studio)',
+  'document-templates': 'Template Dokumen — Invoice Penjualan'
 };
 
 export default function Sidebar({
@@ -263,6 +264,12 @@ export default function Sidebar({
           icon: Palette,
           badge: 'Studio',
           badgeColor: 'bg-indigo-100 text-indigo-800'
+        },
+        {
+          id: 'document-templates',
+          label: 'Template Dokumen',
+          sub: 'Invoice Penjualan & Kop',
+          icon: FileSpreadsheet
         },
         {
           id: 'users',
