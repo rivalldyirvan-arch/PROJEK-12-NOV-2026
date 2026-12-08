@@ -4,7 +4,6 @@ import {
   Download,
   Printer,
   CheckCircle2,
-  AlertTriangle,
   ExternalLink,
   ShieldAlert
 } from 'lucide-react';

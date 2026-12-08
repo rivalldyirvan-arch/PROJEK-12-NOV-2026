@@ -52,7 +52,7 @@ export default function SalesModule({
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const [invForm, setInvForm] = useState({
     invoiceNumber: `INV-${today.slice(0, 7).replace('-', '')}-${String(salesInvoices.length + 1).padStart(3, '0')}`,
     invoiceDate: today,
