@@ -12,7 +12,8 @@ import {
   Trash2,
   Ban,
   Printer,
-  AlertTriangle
+  AlertTriangle,
+  Search
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
 import {
@@ -46,6 +47,10 @@ export default function SalesModule({
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('Semua');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const today = new Date().toISOString().slice(0, 10);
   const [invForm, setInvForm] = useState({
@@ -86,6 +91,45 @@ export default function SalesModule({
     const totalCollected = active.reduce((s, i) => s + Number(i.paidAmount || 0), 0);
     return { totalSales, totalRemainingAR, totalCollected };
   }, [salesInvoices]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return salesInvoices.filter(inv => {
+      if (statusFilter !== 'Semua' && inv.status !== statusFilter) return false;
+      if (dateFrom && inv.invoiceDate && inv.invoiceDate < dateFrom) return false;
+      if (dateTo && inv.invoiceDate && inv.invoiceDate > dateTo) return false;
+      if (!q) return true;
+      const haystack = [
+        inv.invoiceNumber,
+        inv.invoiceDate,
+        inv.invoiceDate ? formatDateIndo(inv.invoiceDate) : '',
+        inv.dueDate,
+        inv.customerName,
+        inv.title,
+        inv.tourCode,
+        inv.journalEntryNumber,
+        inv.status,
+        String(inv.totalAmount || ''),
+        String(inv.remainingAmount || '')
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [salesInvoices, searchQuery, statusFilter, dateFrom, dateTo]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(c =>
+      [c.code, c.name, c.npwp, c.phone, c.email, c.address, c.paymentTerm]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [customers, searchQuery]);
 
   const invDpp = Math.max(0, (Number(invForm.subtotal) || 0) - (Number(invForm.discount) || 0));
   const invPpn = Math.round(invDpp * ((Number(invForm.ppnRate) || 0) / 100));
@@ -313,6 +357,84 @@ export default function SalesModule({
         </div>
       </div>
 
+      {/* Search & Filter Bar */}
+      <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              activeSubTab === 'invoices'
+                ? 'Cari nomor invoice, tanggal, nama pelanggan, keterangan, Tour Code, jurnal, atau nominal...'
+                : 'Cari kode, nama pelanggan, NPWP, telepon, atau termin...'
+            }
+            className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              title="Hapus pencarian"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {activeSubTab === 'invoices' && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-700"
+            >
+              <option value="Semua">Semua Status</option>
+              <option value="Draft">Draft</option>
+              <option value="Posted">Posted</option>
+              <option value="Issued">Issued</option>
+              <option value="Sebagian Dibayar">Sebagian Dibayar</option>
+              <option value="Lunas">Lunas</option>
+              <option value="Void/Cancelled">Void/Cancelled</option>
+            </select>
+            <input
+              type="date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              title="Tanggal dari"
+              className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
+            />
+            <span className="text-slate-400">-</span>
+            <input
+              type="date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              title="Tanggal sampai"
+              className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
+            />
+            {(searchQuery || statusFilter !== 'Semua' || dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setStatusFilter('Semua');
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-semibold"
+              >
+                Reset
+              </button>
+            )}
+            <span className="text-[11px] text-slate-500 font-medium pl-1">
+              {filteredInvoices.length}/{salesInvoices.length} faktur
+            </span>
+          </div>
+        )}
+      </div>
+
       {activeSubTab === 'invoices' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
@@ -332,10 +454,10 @@ export default function SalesModule({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {salesInvoices.length === 0 ? (
-                  <tr><td colSpan={10} className="py-12 text-center text-slate-400">Belum ada faktur penjualan.</td></tr>
+                {filteredInvoices.length === 0 ? (
+                  <tr><td colSpan={10} className="py-12 text-center text-slate-400">{salesInvoices.length === 0 ? 'Belum ada faktur penjualan.' : 'Tidak ada faktur yang cocok dengan pencarian/filter.'}</td></tr>
                 ) : (
-                  salesInvoices.map(inv => (
+                  filteredInvoices.map(inv => (
                     <tr key={inv.id} className={`hover:bg-slate-50 ${inv.status === 'Void/Cancelled' ? 'opacity-65 bg-rose-50/20' : ''}`}>
                       <td className="py-3 px-4 font-mono font-bold">
                         <button
@@ -464,10 +586,10 @@ export default function SalesModule({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {customers.length === 0 ? (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-400">Belum ada data pelanggan.</td></tr>
+              {filteredCustomers.length === 0 ? (
+                <tr><td colSpan={5} className="py-10 text-center text-slate-400">{customers.length === 0 ? 'Belum ada data pelanggan.' : 'Tidak ada pelanggan yang cocok dengan pencarian.'}</td></tr>
               ) : (
-                customers.map(c => (
+                filteredCustomers.map(c => (
                   <tr key={c.id}>
                     <td className="py-3 px-4 font-mono font-bold">{c.code}</td>
                     <td className="py-3 px-4 font-semibold">{c.name}</td>
