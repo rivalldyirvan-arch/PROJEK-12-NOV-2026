@@ -1189,7 +1189,7 @@ export default function FinancialStatementsModule({ coaList = [], journalEntries
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black text-slate-900 flex items-center gap-2">
             <BarChart3 className="w-5 h-5 text-emerald-600" />
@@ -1199,7 +1199,7 @@ export default function FinancialStatementsModule({ coaList = [], journalEntries
             Laba Rugi · Neraca · Perubahan Ekuitas · Arus Kas · Rasio Keuangan · CALK — berdasarkan data jurnal aktual
           </p>
         </div>
-        <div className="flex items-center gap-2 text-[11px] text-slate-500 bg-white border border-slate-200 px-3 py-1.5 rounded-full">
+        <div className="flex items-center gap-2 text-[11px] text-slate-500 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-full">
           <div className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></div>
           {journalEntries.filter(j => j.status === 'Posted' || j.status === 'Reversed').length} jurnal efektif
         </div>
