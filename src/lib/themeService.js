@@ -571,3 +571,4 @@ export function applyDesignToDocument(prefs = DEFAULT_PREFERENCES) {
   root.style.setProperty('--erp-table-pad-y', tablePadMap[prefs.tableSettings?.rowDensity] || '0.75rem');
   root.style.fontSize = fontScale;
 }
+

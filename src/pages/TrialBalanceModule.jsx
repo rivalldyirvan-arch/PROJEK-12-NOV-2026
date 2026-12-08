@@ -4,9 +4,11 @@ import {
   Download,
   Printer,
   CheckCircle2,
-  AlertTriangle,
   ExternalLink,
-  ShieldAlert
+  ShieldAlert,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Search
 } from 'lucide-react';
 import { formatRupiah } from '../lib/taxRules';
 import { buildTrialBalance } from '../lib/accountingService';
@@ -29,6 +31,7 @@ export default function TrialBalanceModule({
   const [customStart, setCustomStart] = useState(`${now.getFullYear()}-01-01`);
   const [customEnd, setCustomEnd] = useState(`${now.getFullYear()}-12-31`);
   const [hideZeroRows, setHideZeroRows] = useState(false);
+  const [searchAccount, setSearchAccount] = useState('');
 
   const { startDate, endDate, periodLabel } = useMemo(() => {
     if (periodMode === 'monthly') {
@@ -69,10 +72,14 @@ export default function TrialBalanceModule({
     [coaList, journalEntries, startDate, endDate]
   );
 
-  const displayedRows = useMemo(
-    () => (hideZeroRows ? tb.rows.filter(r => r.hasActivity) : tb.rows),
-    [tb.rows, hideZeroRows]
-  );
+  const displayedRows = useMemo(() => {
+    const q = searchAccount.trim().toLowerCase();
+    return tb.rows.filter(r => {
+      if (hideZeroRows && !r.hasActivity) return false;
+      if (!q) return true;
+      return `${r.code} ${r.name}`.toLowerCase().includes(q);
+    });
+  }, [tb.rows, hideZeroRows, searchAccount]);
 
   const handleExportCSV = () => {
     const headers = ['Kode Akun,Nama Akun,Saldo Awal Debit,Saldo Awal Kredit,Mutasi Debit,Mutasi Kredit,Saldo Akhir Debit,Saldo Akhir Kredit'];
@@ -198,31 +205,101 @@ export default function TrialBalanceModule({
           )}
         </div>
 
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={hideZeroRows}
-            onChange={(e) => setHideZeroRows(e.target.checked)}
-            className="rounded border-slate-300 text-teal-600"
-          />
-          <span>Sembunyikan akun bersaldo 0</span>
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchAccount}
+              onChange={(e) => setSearchAccount(e.target.value)}
+              placeholder="Cari kode / nama akun..."
+              className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900/15 w-48"
+            />
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hideZeroRows}
+              onChange={(e) => setHideZeroRows(e.target.checked)}
+              className="rounded border-slate-300 text-teal-600"
+            />
+            <span>Sembunyikan akun bersaldo 0</span>
+          </label>
+        </div>
       </div>
 
-      {/* Automatic Validation Banner */}
-      {tb.isBalanced ? (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
-          <div className="flex items-center gap-2 font-bold">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-            <span>
-              Neraca Saldo SEIMBANG — Total Saldo Akhir Debit = Total Saldo Akhir Kredit = {formatRupiah(tb.totals.endDebit)}
+      {/* 3 Executive Summary Cards (Stripe & Xero Inspired) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Total Saldo Akhir Debit
             </span>
+            <div className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums mt-1.5">
+              {formatRupiah(tb.totals.endDebit)}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1 font-medium">
+              Mutasi Debit: <span className="font-mono text-slate-600">{formatRupiah(tb.totals.mutDebit)}</span>
+            </p>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-            SIAP UNTUK PENYESUAIAN / CLOSING
-          </span>
+          <div className="p-2.5 rounded-xl bg-blue-50 text-blue-700 border border-blue-100">
+            <ArrowDownLeft className="w-4 h-4" />
+          </div>
         </div>
-      ) : (
+
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Total Saldo Akhir Kredit
+            </span>
+            <div className="text-2xl font-extrabold text-slate-900 font-mono tabular-nums mt-1.5">
+              {formatRupiah(tb.totals.endCredit)}
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1 font-medium">
+              Mutasi Kredit: <span className="font-mono text-slate-600">{formatRupiah(tb.totals.mutCredit)}</span>
+            </p>
+          </div>
+          <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100">
+            <ArrowUpRight className="w-4 h-4" />
+          </div>
+        </div>
+
+        <div className={`rounded-2xl border p-5 shadow-xs flex items-start justify-between gap-3 ${
+          tb.isBalanced ? 'bg-white border-emerald-200' : 'bg-rose-50 border-rose-300'
+        }`}>
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Status Keseimbangan
+            </span>
+            <div className="mt-2">
+              {tb.isBalanced ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold border border-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  SEIMBANG — Siap Closing
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-100 text-rose-800 text-xs font-extrabold border border-rose-200">
+                  <ShieldAlert className="w-4 h-4 text-rose-600" />
+                  TIDAK SEIMBANG
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1.5 font-medium">
+              {tb.isBalanced
+                ? `Selisih Debit & Kredit: ${formatRupiah(0)} • ${displayedRows.length} akun`
+                : `Selisih ${formatRupiah(tb.diffEnd)} — Closing Diblokir`}
+            </p>
+          </div>
+          <div className={`p-2.5 rounded-xl border ${
+            tb.isBalanced ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-rose-100 text-rose-700 border-rose-200'
+          }`}>
+            <Scale className="w-4 h-4" />
+          </div>
+        </div>
+      </div>
+
+      {/* Diagnostic Alert Banner (Hanya tampil jika TIDAK SEIMBANG) */}
+      {!tb.isBalanced && (
         <div className="p-4 bg-rose-50 border border-rose-300 rounded-2xl space-y-2 text-xs text-rose-900">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 font-extrabold">
@@ -267,23 +344,23 @@ export default function TrialBalanceModule({
 
       {/* Trial Balance 8-Column Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[68vh] overflow-y-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-900 text-white text-[10px] uppercase tracking-wider">
-                <th rowSpan={2} className="py-3 px-3 border-r border-slate-700">Kode</th>
-                <th rowSpan={2} className="py-3 px-3 border-r border-slate-700">Nama Akun</th>
-                <th colSpan={2} className="py-2 px-3 text-center border-b border-r border-slate-700 bg-slate-800">Saldo Awal</th>
-                <th colSpan={2} className="py-2 px-3 text-center border-b border-r border-slate-700 bg-slate-800">Mutasi Periode</th>
-                <th colSpan={2} className="py-2 px-3 text-center border-b border-slate-700 bg-teal-900">Saldo Akhir</th>
+                <th rowSpan={2} className="py-3 px-3 border-r border-slate-700 bg-slate-900 sticky top-0 z-20">Kode</th>
+                <th rowSpan={2} className="py-3 px-3 border-r border-slate-700 bg-slate-900 sticky top-0 z-20">Nama Akun</th>
+                <th colSpan={2} className="py-2 px-3 text-center border-b border-r border-slate-700 bg-slate-900 sticky top-0 z-20">Saldo Awal</th>
+                <th colSpan={2} className="py-2 px-3 text-center border-b border-r border-slate-700 bg-slate-900 sticky top-0 z-20">Mutasi</th>
+                <th colSpan={2} className="py-2 px-3 text-center border-b border-slate-700 bg-slate-900 sticky top-0 z-20">Saldo Akhir</th>
               </tr>
-              <tr className="bg-slate-800 text-slate-200 text-[10px] uppercase tracking-wider">
-                <th className="py-2 px-3 text-right border-r border-slate-700">Debit</th>
-                <th className="py-2 px-3 text-right border-r border-slate-700">Kredit</th>
-                <th className="py-2 px-3 text-right border-r border-slate-700">Debit</th>
-                <th className="py-2 px-3 text-right border-r border-slate-700">Kredit</th>
-                <th className="py-2 px-3 text-right border-r border-slate-700 bg-teal-950/60">Debit</th>
-                <th className="py-2 px-3 text-right bg-teal-950/60">Kredit</th>
+              <tr className="bg-slate-900 text-slate-200 text-[10px] uppercase tracking-wider">
+                <th className="py-2 px-3 text-right border-r border-slate-700 bg-slate-900 sticky top-[33px] z-20">Debit</th>
+                <th className="py-2 px-3 text-right border-r border-slate-700 bg-slate-900 sticky top-[33px] z-20">Kredit</th>
+                <th className="py-2 px-3 text-right border-r border-slate-700 bg-slate-900 sticky top-[33px] z-20">Debit</th>
+                <th className="py-2 px-3 text-right border-r border-slate-700 bg-slate-900 sticky top-[33px] z-20">Kredit</th>
+                <th className="py-2 px-3 text-right border-r border-slate-700 bg-slate-900 sticky top-[33px] z-20 text-emerald-300">Debit</th>
+                <th className="py-2 px-3 text-right bg-slate-900 sticky top-[33px] z-20 text-emerald-300">Kredit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -291,32 +368,54 @@ export default function TrialBalanceModule({
                 <tr
                   key={row.code}
                   onClick={() => onDrillDownLedger?.(row.code, startDate, endDate)}
-                  className="hover:bg-teal-50/50 transition cursor-pointer group"
+                  className="hover:bg-slate-50/90 transition cursor-pointer group"
                   title="Klik untuk membuka Buku Besar akun ini"
                 >
-                  <td className="py-2.5 px-3 font-mono font-bold text-slate-800">{row.code}</td>
-                  <td className="py-2.5 px-3 font-medium text-slate-800 flex items-center gap-1.5">
-                    <span>{row.name}</span>
-                    <ExternalLink className="w-3 h-3 text-teal-600 opacity-0 group-hover:opacity-100 transition no-print" />
+                  <td className="py-2.5 px-3 whitespace-nowrap">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 font-mono text-[11px] font-bold text-slate-700">
+                      {row.code}
+                    </span>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-600">{row.openDebit > 0 ? formatRupiah(row.openDebit) : '–'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-600">{row.openCredit > 0 ? formatRupiah(row.openCredit) : '–'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono text-blue-700">{row.mutDebit > 0 ? formatRupiah(row.mutDebit) : '–'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono text-emerald-700">{row.mutCredit > 0 ? formatRupiah(row.mutCredit) : '–'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 bg-teal-50/30">{row.endDebit > 0 ? formatRupiah(row.endDebit) : '–'}</td>
-                  <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 bg-teal-50/30">{row.endCredit > 0 ? formatRupiah(row.endCredit) : '–'}</td>
+                  <td className="py-2.5 px-3 font-medium text-slate-800">
+                    <div className="flex items-center gap-1.5">
+                      <span className={row.hasActivity ? 'font-semibold text-slate-900' : 'text-slate-600'}>{row.name}</span>
+                      <ExternalLink className="w-3 h-3 text-teal-600 opacity-0 group-hover:opacity-100 transition no-print flex-shrink-0" />
+                    </div>
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {row.openDebit > 0 ? <span className="text-slate-700">{formatRupiah(row.openDebit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {row.openCredit > 0 ? <span className="text-slate-700">{formatRupiah(row.openCredit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {row.mutDebit > 0 ? <span className="text-blue-700 font-medium">{formatRupiah(row.mutDebit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                    {row.mutCredit > 0 ? <span className="text-emerald-700 font-medium">{formatRupiah(row.mutCredit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums bg-slate-50/40">
+                    {row.endDebit > 0 ? <span className="font-bold text-slate-900">{formatRupiah(row.endDebit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right font-mono tabular-nums bg-slate-50/40">
+                    {row.endCredit > 0 ? <span className="font-bold text-slate-900">{formatRupiah(row.endCredit)}</span> : <span className="text-slate-300">–</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr className="bg-slate-900 text-white font-bold text-[11px]">
-                <td colSpan={2} className="py-3 px-3 uppercase tracking-wider">TOTAL NERACA SALDO</td>
-                <td className="py-3 px-3 text-right font-mono">{formatRupiah(tb.totals.openDebit)}</td>
-                <td className="py-3 px-3 text-right font-mono">{formatRupiah(tb.totals.openCredit)}</td>
-                <td className="py-3 px-3 text-right font-mono text-blue-200">{formatRupiah(tb.totals.mutDebit)}</td>
-                <td className="py-3 px-3 text-right font-mono text-emerald-200">{formatRupiah(tb.totals.mutCredit)}</td>
-                <td className="py-3 px-3 text-right font-mono text-teal-300">{formatRupiah(tb.totals.endDebit)}</td>
-                <td className="py-3 px-3 text-right font-mono text-teal-300">{formatRupiah(tb.totals.endCredit)}</td>
+            <tfoot className="sticky bottom-0 z-10">
+              <tr className="bg-slate-100 text-slate-900 font-extrabold text-[11px] border-t-2 border-slate-300 shadow-[0_-2px_8px_rgba(15,23,42,0.06)]">
+                <td colSpan={2} className="py-3 px-3 uppercase tracking-wider bg-slate-100">TOTAL NERACA SALDO</td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums bg-slate-100">{formatRupiah(tb.totals.openDebit)}</td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums bg-slate-100">{formatRupiah(tb.totals.openCredit)}</td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-blue-800 bg-slate-100">{formatRupiah(tb.totals.mutDebit)}</td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-800 bg-slate-100">{formatRupiah(tb.totals.mutCredit)}</td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums bg-slate-100">
+                  <span className="inline-block pb-0.5 border-b-4 border-double border-slate-800">{formatRupiah(tb.totals.endDebit)}</span>
+                </td>
+                <td className="py-3 px-3 text-right font-mono tabular-nums bg-slate-100">
+                  <span className="inline-block pb-0.5 border-b-4 border-double border-slate-800">{formatRupiah(tb.totals.endCredit)}</span>
+                </td>
               </tr>
             </tfoot>
           </table>

@@ -212,9 +212,12 @@
 
 .erp-main table thead th {
   position: sticky;
-  top: 0;
   z-index: 10;
   box-shadow: inset 0 -1px 0 #e2e8f0;
+}
+
+.erp-main table thead th:not([class*="top-"]) {
+  top: 0;
 }
 
 .erp-main table thead:not([class*="bg-"]) th {
