@@ -7,11 +7,8 @@ import {
   X,
   Banknote,
   FileText,
-  Eye,
-  Edit2,
   Trash2,
   Ban,
-  Printer,
   AlertTriangle,
   Search
 } from 'lucide-react';
@@ -627,24 +624,6 @@ export default function SalesModule({
                           {inv.status === 'Lunas' && (
                             <span title="Lunas"><CheckCircle2 className="w-4 h-4 text-teal-600" /></span>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => setViewModalInvoice(inv)}
-                            title="Lihat Detail Invoice"
-                            className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          {inv.status !== 'Void/Cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditInvoice(inv)}
-                              title={inv.status === 'Draft' ? 'Edit Draft Invoice' : 'Edit Keterangan / Jatuh Tempo'}
-                              className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-md transition"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
                           {inv.status === 'Draft' && (
                             <button
                               type="button"
@@ -653,19 +632,6 @@ export default function SalesModule({
                               className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {inv.status !== 'Draft' && inv.status !== 'Void/Cancelled' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setVoidModalInvoice(inv);
-                                setVoidReason('');
-                              }}
-                              title="Void / Batalkan Invoice (Auto Reversal Jurnal)"
-                              className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition"
-                            >
-                              <Ban className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
