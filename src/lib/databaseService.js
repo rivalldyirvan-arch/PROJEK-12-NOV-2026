@@ -3726,6 +3726,86 @@ export async function receiveSalesPayment({ invoice, paymentDate, amount, cashAc
   return saveSalesInvoice(updatedInv, { postNow: false, currentUser });
 }
 
+export async function deleteSalesInvoice(id, currentUser = null) {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('sales_invoices').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Supabase delete sales_invoices error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.SALES_INVOICES, []);
+  const target = local.find(s => s.id === id);
+  setLocal(STORAGE_KEYS.SALES_INVOICES, local.filter(s => s.id !== id));
+
+  await recordAuditLog({
+    userName: currentUser?.fullName || 'Sistem',
+    action: 'DELETE_SALES_DRAFT',
+    entityType: 'sales_invoices',
+    entityId: id,
+    referenceNo: target?.invoiceNumber || id,
+    beforeData: target || null,
+    reason: 'Hapus draft faktur penjualan'
+  });
+}
+
+export async function voidSalesInvoice(invoice, reason = 'Dibatalkan oleh pengguna', currentUser = null) {
+  if (!invoice) throw new Error('Data faktur tidak ditemukan.');
+  if (invoice.status === 'Void/Cancelled') {
+    throw new Error(`Faktur ${invoice.invoiceNumber} sudah berstatus Void/Cancelled.`);
+  }
+  if (!String(reason || '').trim()) {
+    throw new Error('Alasan Void faktur wajib diisi.');
+  }
+
+  // Reversal semua jurnal Posted terkait faktur ini (jurnal penjualan + jurnal penerimaan kas jika ada)
+  const allJournals = await fetchJournalEntries();
+  const paymentJournalNos = new Set(
+    (invoice.paymentHistory || []).map(p => p.journalEntryNumber).filter(Boolean)
+  );
+  const relatedPosted = allJournals.filter(j =>
+    j.status === 'Posted' && (
+      j.id === invoice.journalEntryId ||
+      (invoice.journalEntryNumber && j.entryNumber === invoice.journalEntryNumber) ||
+      (j.referenceId && j.referenceId === invoice.id) ||
+      paymentJournalNos.has(j.entryNumber)
+    )
+  );
+
+  for (const j of relatedPosted) {
+    try {
+      await reverseJournalEntry(j, `Void Faktur ${invoice.invoiceNumber}: ${reason}`, currentUser, { skipSourceSync: true });
+    } catch (err) {
+      console.warn(`Reversal jurnal ${j.entryNumber} saat void faktur:`, err);
+    }
+  }
+
+  const voidedInv = {
+    ...invoice,
+    status: 'Void/Cancelled',
+    remainingAmount: 0,
+    voidReason: reason,
+    voidedBy: currentUser?.fullName || 'Sistem',
+    voidedAt: new Date().toISOString()
+  };
+
+  const saved = await saveSalesInvoice(voidedInv, { postNow: false, currentUser });
+
+  await recordAuditLog({
+    userName: currentUser?.fullName || 'Sistem',
+    action: 'VOID_SALES_INVOICE',
+    entityType: 'sales_invoices',
+    entityId: invoice.id,
+    referenceNo: invoice.invoiceNumber,
+    beforeData: { status: invoice.status, totalAmount: invoice.totalAmount, paidAmount: invoice.paidAmount },
+    afterData: { status: 'Void/Cancelled', reversedJournals: relatedPosted.map(j => j.entryNumber) },
+    reason
+  });
+
+  return saved;
+}
+
 // ==============================================================================
 // 13. MODUL BIAYA OPERASIONAL & KAS/BANK (+ REKONSILIASI)
 // ==============================================================================
