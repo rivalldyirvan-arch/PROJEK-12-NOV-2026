@@ -35,24 +35,24 @@ export const ERP_MENU_LABELS = {
   'dashboard': 'Dashboard Keuangan',
   'tours': 'Master Tour, Itinerary & Budget',
   'tour-reports': 'Laporan Profitabilitas Tour',
-  'coa': '1. Modul COA (Akun)',
+  'coa': 'COA (Akun)',
   'journals': 'Jurnal Umum & Periode',
   'ledger': 'Buku Besar (GL)',
   'trial-balance': 'Neraca Saldo',
   'adjusting-closing': 'Penyesuaian & Closing',
   'financial-statements': 'Laporan Keuangan',
   'system-validation': 'Validasi Sistem (10 Tes)',
-  'vendors': '2. Modul Supplier/Vendor',
-  'products': 'Master Produk & Jasa',
+  'vendors': 'Daftar Supplier/Vendor/Customer',
+  'products': 'Daftar Produk & Jasa',
   'documents': 'Manajemen Dokumen & Arsip',
   'sales': 'Penjualan & Piutang',
-  'purchases': '3. Pembelian & Pengajuan',
+  'purchases': 'Pengajuan & Pembelian',
   'expenses': 'Biaya & Kas / Bank',
-  'taxes': '4. Modul Pajak PPh',
+  'taxes': 'Rekap Pajak PPh & PPN',
   'tax-settings': 'Pengaturan Pajak (COA PPN & PPh)',
-  'assets': '5. Aset Tetap (Fixed Assets)',
+  'assets': 'Aset Tetap (Fixed Assets)',
   'tax-calculator': 'Kalkulator Pajak DJP',
-  'users': '6. Master User & Role',
+  'users': 'Master User & Role',
   'design-studio': 'Tampilan & Personalisasi (Design Studio)',
   'document-templates': 'Template Dokumen — Invoice Penjualan'
 };
@@ -122,26 +122,26 @@ export default function Sidebar({
       items: [
         {
           id: 'coa',
-          label: '1. Modul COA (Akun)',
+          label: 'COA (Akun)',
           icon: FolderTree,
           badge: stats?.coaCount || 0
         },
         {
           id: 'vendors',
-          label: '2. Modul Supplier/Vendor',
+          label: 'Daftar Supplier/Vendor/Customer',
           icon: Users2,
           badge: stats?.vendorCount || 0
         },
         {
           id: 'products',
-          label: 'Master Produk & Jasa',
+          label: 'Daftar Produk & Jasa',
           sub: 'Katalog Barang & Jasa',
           icon: Package,
           badge: stats?.productCount || 0
         },
         {
           id: 'assets',
-          label: '5. Aset Tetap (Fixed Assets)',
+          label: 'Aset Tetap (Fixed Assets)',
           sub: 'Komersial & Fiskal UU PPh',
           icon: Building2,
           badge: stats?.assetCount ? `${stats.assetCount} Aset` : null,
@@ -161,7 +161,7 @@ export default function Sidebar({
         },
         {
           id: 'purchases',
-          label: '3. Pembelian & Pengajuan',
+          label: 'Pengajuan & Pembelian',
           icon: ShoppingCart,
           badge: stats?.pendingPrCount ? `${stats.pendingPrCount} Pending` : null,
           badgeColor: 'bg-amber-100 text-amber-800'
@@ -226,7 +226,7 @@ export default function Sidebar({
       items: [
         {
           id: 'taxes',
-          label: '4. Modul Pajak PPh',
+          label: 'Rekap Pajak PPh & PPN',
           sub: 'PPh 21/22/23/25/4(2)',
           icon: ReceiptText,
           badge: stats?.taxRecordsCount || 0,
@@ -273,7 +273,7 @@ export default function Sidebar({
         },
         {
           id: 'users',
-          label: '6. Master User & Role',
+          label: 'Master User & Role',
           sub: 'Manajemen RBAC',
           icon: UserCheck,
           badge: isAdmin ? 'Admin' : 'Terkunci',
