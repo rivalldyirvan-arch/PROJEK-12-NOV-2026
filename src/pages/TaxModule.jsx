@@ -234,7 +234,7 @@ export default function TaxModule({
 
     // 1. PPN Keluaran dari Penjualan (Sales Invoices)
     salesInvoices
-      .filter(s => s.status !== 'Draft' && s.status !== 'Void/Cancelled' && Number(s.ppnAmount || 0) > 0 && matchesPeriod(s.invoiceDate))
+      .filter(s => !['Draft', 'Void/Cancelled', 'Dibatalkan', 'Void'].includes(s.status) && Number(s.ppnAmount || 0) > 0 && matchesPeriod(s.invoiceDate))
       .forEach(s => {
         rows.push({
           id: `ppn-out-${s.id}`,
@@ -253,7 +253,7 @@ export default function TaxModule({
 
     // 2. PPN Masukan dari Pengajuan & Pembelian (Purchase Requests)
     purchaseRequests
-      .filter(pr => ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status) && Number(pr.ppnAmount || 0) > 0 && matchesPeriod(pr.requestDate))
+      .filter(pr => ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status) && Number(pr.ppnAmount || 0) > 0 && matchesPeriod(pr.requestDate))
       .forEach(pr => {
         const creditable = pr.isPpnCreditable !== false;
         rows.push({

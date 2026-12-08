@@ -28,15 +28,35 @@ export const COA_CATEGORIES = [
   { key: 'Other Expense', label: 'Beban Lain-lain', normalBalance: 'Debit' }
 ];
 
-export const DEFAULT_JOURNAL_SEQUENCES = JOURNAL_TYPES.map((jt) => ({
-  id: `seq-${jt.prefix.toLowerCase()}`,
-  journalType: jt.type,
-  prefix: jt.prefix,
-  formatPattern: '{PREFIX}-{YYYY}{MM}-{SEQ}',
-  seqDigits: 4,
-  lastNumber: 0,
-  resetMonthly: true
-}));
+export const DEFAULT_JOURNAL_SEQUENCES = [
+  ...JOURNAL_TYPES.map((jt) => ({
+    id: `seq-${jt.prefix.toLowerCase()}`,
+    journalType: jt.type,
+    prefix: jt.prefix,
+    formatPattern: '{PREFIX}-{YYYY}{MM}-{SEQ}',
+    seqDigits: 4,
+    lastNumber: 0,
+    resetMonthly: true
+  })),
+  {
+    id: 'seq-pay-out',
+    journalType: 'Pengiriman Bayaran',
+    prefix: 'PAY-OUT',
+    formatPattern: '{PREFIX}-{YYYY}{MM}-{SEQ}',
+    seqDigits: 4,
+    lastNumber: 0,
+    resetMonthly: true
+  },
+  {
+    id: 'seq-pay-in',
+    journalType: 'Penerimaan Bayaran',
+    prefix: 'PAY-IN',
+    formatPattern: '{PREFIX}-{YYYY}{MM}-{SEQ}',
+    seqDigits: 4,
+    lastNumber: 0,
+    resetMonthly: true
+  }
+];
 
 export const DEFAULT_COA_MAPPINGS = [
   { id: 'map-sales', mappingKey: 'default_sales', label: 'Pendapatan Penjualan Default', moduleGroup: 'Penjualan', accountCode: '4-1001', description: 'Akun kredit pendapatan utama saat faktur penjualan diposting' },

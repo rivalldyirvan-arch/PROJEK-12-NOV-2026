@@ -23,6 +23,12 @@ import {
 import { useAuth } from '../lib/authContext';
 import SearchableSelect from '../components/SearchableSelect';
 import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
+import CreatePaymentModal from '../components/CreatePaymentModal';
+import PaymentDetailModal from '../components/PaymentDetailModal';
+import {
+  getInvoicePaymentsList,
+  validateInvoiceCanBeDeletedOrVoided
+} from '../lib/paymentService';
 import {
   loadInvoiceTemplateSettings,
   computeInvoiceDisplayStatus,
@@ -37,6 +43,10 @@ export default function SalesModule({
   coaMappings = [],
   tourList = [],
   taxSettings = null,
+  payments = [],
+  paymentAllocations = [],
+  journalSequences = [],
+  accountingPeriods = [],
   onRefresh,
   onNavigateTab,
   showToast
@@ -50,6 +60,8 @@ export default function SalesModule({
   const [voidReason, setVoidReason] = useState('');
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState(null);
+  const [createPaymentInvoice, setCreatePaymentInvoice] = useState(null);
+  const [selectedPaymentDetail, setSelectedPaymentDetail] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
@@ -280,33 +292,32 @@ export default function SalesModule({
         ? {
             ...editingInvoice,
             ...invForm,
-            subtotal: isPostedEdit ? editingInvoice.subtotal : Number(invForm.subtotal),
-            discount: isPostedEdit ? editingInvoice.discount : Number(invForm.discount),
-            ppnRate: isPostedEdit ? editingInvoice.ppnRate : Number(invForm.ppnRate),
-            dpp: isPostedEdit ? editingInvoice.dpp : invDpp,
-            ppnAmount: isPostedEdit ? editingInvoice.ppnAmount : invPpn,
-            totalAmount: isPostedEdit ? editingInvoice.totalAmount : invTotal,
-            salesAccountCode: isPostedEdit ? editingInvoice.salesAccountCode : invForm.salesAccountCode,
-            items: isPostedEdit ? editingInvoice.items : invForm.items
+            subtotal: Number(invForm.subtotal),
+            discount: Number(invForm.discount),
+            ppnRate: Number(invForm.ppnRate),
+            dpp: invDpp,
+            ppnAmount: invPpn,
+            totalAmount: invTotal,
+            salesAccountCode: invForm.salesAccountCode,
+            items: invForm.items
           }
         : { ...invForm, dpp: invDpp, ppnAmount: invPpn, totalAmount: invTotal };
 
       const payload = {
         ...baseData,
-        snapshot: isPostedEdit && editingInvoice.snapshot
-          ? editingInvoice.snapshot
-          : buildInvoiceSnapshot({ invoice: baseData, customer: custObj })
+        snapshot: buildInvoiceSnapshot({ invoice: baseData, customer: custObj })
       };
 
       await saveSalesInvoice(payload, {
         postNow: isPostedEdit ? false : postNow,
+        syncPostedJournal: Boolean(isPostedEdit),
         currentUser,
         coaList,
         mappings: coaMappings
       });
       showToast?.(
         isPostedEdit
-          ? `Faktur ${invForm.invoiceNumber} berhasil diperbarui.`
+          ? `Faktur ${invForm.invoiceNumber} berhasil disimpan & Jurnal/COA/Laporan Keuangan otomatis disinkronkan.`
           : postNow
             ? `Faktur ${invForm.invoiceNumber} diposting & Jurnal Penjualan otomatis terbentuk!`
             : `Draft faktur ${invForm.invoiceNumber} disimpan.`,
@@ -324,6 +335,11 @@ export default function SalesModule({
 
   const handleDeleteDraftInvoice = async (inv) => {
     if (inv.status !== 'Draft') return;
+    const guard = validateInvoiceCanBeDeletedOrVoided('sales', inv.id, payments, paymentAllocations);
+    if (!guard.ok) {
+      showToast?.(guard.message, 'error');
+      return;
+    }
     if (!window.confirm(`Hapus draft faktur ${inv.invoiceNumber}?`)) return;
     setIsSubmitting(true);
     try {
@@ -610,15 +626,12 @@ export default function SalesModule({
                               Posting Jurnal
                             </button>
                           )}
-                          {(inv.status === 'Posted' || inv.status === 'Issued' || inv.status === 'Sebagian Dibayar') && (
+                          {(inv.status === 'Posted' || inv.status === 'Issued' || inv.status === 'Belum Dibayar' || inv.status === 'Sebagian Dibayar' || inv.status === 'Dibayar Sebagian') && (Number(inv.remainingAmount) > 0 || inv.remainingAmount === undefined) && (
                             <button
-                              onClick={() => {
-                                setPayModalInvoice(inv);
-                                setPayForm({ paymentDate: today, amount: inv.remainingAmount, cashAccountCode: cashBankAccounts[0]?.code || '1-1002', referenceNo: `RCV-${inv.invoiceNumber}` });
-                              }}
+                              onClick={() => setCreatePaymentInvoice(inv)}
                               className="px-2.5 py-1 text-[10px] font-bold bg-emerald-600 text-white rounded-md hover:bg-emerald-700 flex items-center gap-1"
                             >
-                              <Banknote className="w-3 h-3" /> Terima Bayar
+                              <Banknote className="w-3 h-3" /> Buat Pembayaran
                             </button>
                           )}
                           {inv.status === 'Lunas' && (
@@ -686,9 +699,9 @@ export default function SalesModule({
             </div>
             <div className="p-6 space-y-3 text-xs overflow-y-auto">
               {editingInvoice && editingInvoice.status !== 'Draft' && (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>Faktur sudah berstatus <strong>{editingInvoice.status}</strong>. Perubahan hanya berlaku untuk metadata (jatuh tempo, pelanggan, keterangan, Tour Code). Untuk mengubah nominal, lakukan <strong>Void</strong> faktur ini lalu buat faktur baru.</span>
+                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-800 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-indigo-600" />
+                  <span>Faktur berstatus <strong>{editingInvoice.status}</strong>. Saat klik <strong>Simpan</strong>, semua perubahan (nominal, item, PPN, tanggal, akun COA) akan otomatis menyinkronkan Jurnal Umum, COA, Buku Besar, Neraca, Laba Rugi, dan Rekap Pajak.</span>
                 </div>
               )}
               <div className="grid grid-cols-3 gap-3">
@@ -698,7 +711,7 @@ export default function SalesModule({
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Tanggal Faktur *</label>
-                  <input type="date" disabled={Boolean(editingInvoice && editingInvoice.status !== 'Draft')} value={invForm.invoiceDate} onChange={(e) => setInvForm({ ...invForm, invoiceDate: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg disabled:opacity-60" />
+                  <input type="date" value={invForm.invoiceDate} onChange={(e) => setInvForm({ ...invForm, invoiceDate: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Jatuh Tempo</label>
@@ -763,7 +776,7 @@ export default function SalesModule({
               </div>
 
               {/* Rincian Item Produk & Jasa (Opsional Multi-Baris) */}
-              {(!editingInvoice || editingInvoice.status === 'Draft') && (
+              {true && (
                 <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-slate-700">Rincian Item Penjualan ({(invForm.items || []).length} baris)</span>
@@ -823,15 +836,15 @@ export default function SalesModule({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Subtotal (Rp) *</label>
-                  <input type="number" disabled={Boolean(editingInvoice && editingInvoice.status !== 'Draft')} value={invForm.subtotal} onChange={(e) => setInvForm({ ...invForm, subtotal: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono disabled:opacity-60" />
+                  <input type="number" value={invForm.subtotal} onChange={(e) => setInvForm({ ...invForm, subtotal: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono" />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Diskon (Rp)</label>
-                  <input type="number" disabled={Boolean(editingInvoice && editingInvoice.status !== 'Draft')} value={invForm.discount} onChange={(e) => setInvForm({ ...invForm, discount: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono disabled:opacity-60" />
+                  <input type="number" value={invForm.discount} onChange={(e) => setInvForm({ ...invForm, discount: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono" />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">PPN (%)</label>
-                  <select disabled={Boolean(editingInvoice && editingInvoice.status !== 'Draft')} value={invForm.ppnRate} onChange={(e) => setInvForm({ ...invForm, ppnRate: Number(e.target.value) })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold disabled:opacity-60">
+                  <select value={invForm.ppnRate} onChange={(e) => setInvForm({ ...invForm, ppnRate: Number(e.target.value) })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold">
                     <option value={11}>11% (Standar)</option>
                     <option value={1.1}>1.1% (Tarif Tertentu)</option>
                     <option value={12}>12%</option>
@@ -856,7 +869,7 @@ export default function SalesModule({
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                 <button type="button" onClick={() => { setIsInvoiceModalOpen(false); setEditingInvoice(null); }} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg font-semibold">Batal</button>
                 {editingInvoice && editingInvoice.status !== 'Draft' ? (
-                  <button type="button" disabled={isSubmitting} onClick={() => handleSaveInvoice(false)} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold">Simpan Perubahan</button>
+                  <button type="button" disabled={isSubmitting} onClick={() => handleSaveInvoice(false)} className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold">Simpan</button>
                 ) : (
                   <>
                     <button type="button" disabled={isSubmitting} onClick={() => handleSaveInvoice(false)} className="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg font-bold">Simpan Draft</button>
@@ -918,22 +931,74 @@ export default function SalesModule({
       )}
 
       {/* Modal View & Print/PDF Invoice Profesional */}
-      {viewModalInvoice && (
-        <SalesInvoicePrintModal
-          invoice={viewModalInvoice}
-          customer={customers.find(c => c.id === viewModalInvoice.customerId || c.name === viewModalInvoice.customerName)}
-          onClose={() => setViewModalInvoice(null)}
-          onEdit={(inv) => {
-            setViewModalInvoice(null);
-            handleOpenEditInvoice(inv);
-          }}
-          onDeleteDraft={(inv) => handleDeleteDraftInvoice(inv)}
-          onVoid={(inv) => {
-            setVoidModalInvoice(inv);
-            setVoidReason('');
-          }}
-        />
-      )}
+      {viewModalInvoice && (() => {
+        const activeViewInvoice = salesInvoices.find(s => s.id === viewModalInvoice.id) || viewModalInvoice;
+        const invoiceTwoStepPayments = getInvoicePaymentsList('sales', activeViewInvoice.id, payments, paymentAllocations);
+        return (
+          <SalesInvoicePrintModal
+            invoice={activeViewInvoice}
+            customer={customers.find(c => c.id === activeViewInvoice.customerId || c.name === activeViewInvoice.customerName)}
+            twoStepPayments={invoiceTwoStepPayments}
+            onClose={() => setViewModalInvoice(null)}
+            onEdit={(inv) => {
+              setViewModalInvoice(null);
+              handleOpenEditInvoice(inv);
+            }}
+            onDeleteDraft={(inv) => handleDeleteDraftInvoice(inv)}
+            onVoid={(inv) => {
+              const guard = validateInvoiceCanBeDeletedOrVoided('sales', inv.id, payments, paymentAllocations);
+              if (!guard.ok) {
+                showToast?.(guard.message, 'error');
+                return;
+              }
+              setVoidModalInvoice(inv);
+              setVoidReason('');
+            }}
+            onCreatePayment={(inv) => setCreatePaymentInvoice(inv)}
+            onSelectPayment={(pay, openVoidDirectly = false) =>
+              setSelectedPaymentDetail({ payment: pay, openVoidDirectly })
+            }
+          />
+        );
+      })()}
+
+      {/* Modal Buat Pembayaran Two-Step (Penerimaan Bayaran) */}
+      <CreatePaymentModal
+        isOpen={Boolean(createPaymentInvoice)}
+        onClose={() => setCreatePaymentInvoice(null)}
+        paymentType="penerimaan"
+        initialInvoice={createPaymentInvoice}
+        availableInvoices={salesInvoices}
+        coaList={coaList}
+        coaMappings={coaMappings}
+        taxSettings={taxSettings}
+        payments={payments}
+        paymentAllocations={paymentAllocations}
+        journalSequences={journalSequences}
+        accountingPeriods={accountingPeriods}
+        currentUser={currentUser}
+        onSuccess={async () => {
+          if (onRefresh) await onRefresh();
+        }}
+        showToast={showToast}
+      />
+
+      {/* Modal Detail & Void Pembayaran */}
+      <PaymentDetailModal
+        isOpen={Boolean(selectedPaymentDetail?.payment)}
+        onClose={() => setSelectedPaymentDetail(null)}
+        payment={selectedPaymentDetail?.payment || null}
+        paymentAllocations={paymentAllocations}
+        payments={payments}
+        salesInvoices={salesInvoices}
+        accountingPeriods={accountingPeriods}
+        currentUser={currentUser}
+        initialShowVoidConfirm={Boolean(selectedPaymentDetail?.openVoidDirectly)}
+        onSuccess={async () => {
+          if (onRefresh) await onRefresh();
+        }}
+        showToast={showToast}
+      />
 
       {/* Modal Konfirmasi Void Invoice */}
       {voidModalInvoice && (

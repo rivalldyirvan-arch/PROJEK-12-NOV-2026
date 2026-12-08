@@ -17,6 +17,14 @@ import {
   generateJournalNumber,
   isEffectivePostedStatus
 } from './accountingService.js';
+import {
+  generatePaymentNumber,
+  validatePeriodNotLocked,
+  validatePaymentCreation,
+  validateInvoiceCanBeDeletedOrVoided,
+  calculateInvoiceStatusFromAllocations,
+  buildTwoStepPaymentJournalLines
+} from './paymentService.js';
 
 const STORAGE_KEYS = {
   COA: 'app_coa_data',
@@ -49,7 +57,9 @@ const STORAGE_KEYS = {
   TOUR_ITINERARIES: 'app_tour_itineraries_data',
   TOUR_BUDGETS: 'app_tour_budgets_data',
   TOUR_BOOKINGS: 'app_tour_bookings_data',
-  TAX_SETTINGS: 'app_tax_settings_data'
+  TAX_SETTINGS: 'app_tax_settings_data',
+  PAYMENTS: 'app_payments_data',
+  PAYMENT_ALLOCATIONS: 'app_payment_allocations_data'
 };
 
 export const DEFAULT_TAX_SETTINGS = normalizeTaxConfig({});
@@ -568,6 +578,16 @@ export async function deletePurchaseRequest(id, options = {}) {
     currentUser = null
   } = options;
   const supabase = getSupabase();
+
+  // ---- Aturan Tahap 3.1: Tolak hapus/batal jika PR masih punya pembayaran aktif ----
+  const [existingPayments, existingAllocations] = await Promise.all([
+    fetchPayments(),
+    fetchPaymentAllocations()
+  ]);
+  const delCheck = validateInvoiceCanBeDeletedOrVoided({ id }, 'purchase', existingPayments, existingAllocations);
+  if (!delCheck.ok) {
+    throw new Error(delCheck.message);
+  }
 
   // ---- Ambil data PR sebelum diubah menjadi Ditolak (dari argumen, localStorage, atau Supabase) ----
   let prToCancel = passedPR;
@@ -1778,22 +1798,28 @@ export async function fetchJournalEntries() {
 }
 
 export async function saveJournalEntry(entry, options = {}) {
-  const { currentUser = null, validate = false, idempotent = false, coaList = null } = options;
+  const { currentUser = null, validate = false, idempotent = false, syncExisting = false, coaList = null } = options;
   const supabase = getSupabase();
   const existingJournals = await fetchJournalEntries();
   const periods = await fetchAccountingPeriods();
   const sequences = await fetchJournalSequences();
 
-  // Idempotency guard: cegah jurnal ganda ketika tombol Approve diklik berulang kali
-  if (idempotent && entry.referenceId && entry.sourceModule) {
+  let syncedExistingEntry = null;
+  if (entry.referenceId && entry.sourceModule) {
     const existingActive = existingJournals.find(
       j =>
         isEffectivePostedStatus(j.status) &&
         j.sourceModule === entry.sourceModule &&
-        (j.referenceId === entry.referenceId || j.sourceId === entry.referenceId)
+        (j.referenceId === entry.referenceId || j.sourceId === entry.referenceId) &&
+        !j.reversedFromId &&
+        !String(j.entryNumber || '').startsWith('REV-')
     );
-    if (existingActive) {
+    // Idempotency guard: cegah jurnal ganda ketika tombol Approve diklik berulang kali
+    if (idempotent && !syncExisting && existingActive) {
       return existingActive;
+    }
+    if (syncExisting && existingActive) {
+      syncedExistingEntry = existingActive;
     }
   }
 
@@ -1806,12 +1832,12 @@ export async function saveJournalEntry(entry, options = {}) {
     }
   }
 
-  const id = entry.id || `je-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const id = syncedExistingEntry?.id || entry.id || `je-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
   const entryDate = entry.entryDate || new Date().toISOString().slice(0, 10);
   const periodCode = entry.periodCode || getPeriodCodeFromDate(entryDate);
-  const journalType = entry.journalType || 'Jurnal Umum';
+  const journalType = entry.journalType || syncedExistingEntry?.journalType || 'Jurnal Umum';
   const targetStatus = entry.status || 'Posted';
-  const entryNumber = entry.entryNumber || generateJournalNumber(journalType, entryDate, existingJournals, sequences);
+  const entryNumber = syncedExistingEntry?.entryNumber || entry.entryNumber || generateJournalNumber(journalType, entryDate, existingJournals, sequences);
 
   const lines = (entry.lines || []).map(l => ({
     accountCode: l.accountCode,
@@ -3495,13 +3521,25 @@ export async function fetchSalesInvoices() {
 }
 
 export async function saveSalesInvoice(inv, options = {}) {
-  const { postNow = false, currentUser = null, coaList = [], mappings = [] } = options;
+  const { postNow = false, syncPostedJournal = false, currentUser = null, coaList = [], mappings = [] } = options;
   const id = inv.id || `sinv-${Date.now()}`;
   const subtotal = Number(inv.subtotal || 0);
   const discount = Number(inv.discount || 0);
   const dpp = Math.max(0, subtotal - discount);
   const ppnAmount = Number(inv.ppnAmount || 0);
   const totalAmount = dpp + ppnAmount;
+  const paidAmount = Number(inv.paidAmount || 0);
+
+  if (syncPostedJournal && totalAmount < paidAmount - 0.01) {
+    throw new Error(
+      `Total faktur baru (Rp ${totalAmount.toLocaleString('id-ID')}) tidak boleh lebih kecil dari pembayaran yang sudah diterima (Rp ${paidAmount.toLocaleString('id-ID')}). Batalkan pembayaran terlebih dahulu.`
+    );
+  }
+
+  const remainingAfterEdit = Math.max(0, totalAmount - paidAmount);
+  const computedStatus = syncPostedJournal
+    ? (paidAmount > 0 ? (remainingAfterEdit <= 0.01 ? 'Lunas' : 'Dibayar Sebagian') : (inv.status === 'Lunas' || inv.status === 'Dibayar Sebagian' || inv.status === 'Sebagian Dibayar' ? 'Belum Dibayar' : (inv.status || 'Posted')))
+    : (postNow ? 'Posted' : (inv.status || 'Draft'));
 
   let newInv = {
     ...inv,
@@ -3511,13 +3549,13 @@ export async function saveSalesInvoice(inv, options = {}) {
     dpp,
     ppnAmount,
     totalAmount,
-    paidAmount: Number(inv.paidAmount || 0),
-    remainingAmount: inv.status === 'Lunas' ? 0 : Math.max(0, totalAmount - Number(inv.paidAmount || 0)),
-    status: postNow ? 'Posted' : (inv.status || 'Draft'),
+    paidAmount,
+    remainingAmount: computedStatus === 'Lunas' ? 0 : remainingAfterEdit,
+    status: computedStatus,
     createdBy: inv.createdBy || currentUser?.fullName || 'Staff Keuangan'
   };
 
-  if (postNow && !newInv.journalEntryId) {
+  if ((postNow && !newInv.journalEntryId) || syncPostedJournal) {
     const taxSettings = await fetchTaxSettings(coaList);
     const withheldPphType = newInv.withheldPphType || 'Non-PPh';
     const withheldPphAmount = Number(newInv.withheldPphAmount || 0);
@@ -3588,6 +3626,7 @@ export async function saveSalesInvoice(inv, options = {}) {
     }
 
     const journal = await saveJournalEntry({
+      ...(syncPostedJournal && newInv.journalEntryId ? { id: newInv.journalEntryId, entryNumber: newInv.journalEntryNumber } : {}),
       entryDate: newInv.invoiceDate,
       journalType: 'Jurnal Penjualan',
       sourceModule: 'Penjualan',
@@ -3599,13 +3638,30 @@ export async function saveSalesInvoice(inv, options = {}) {
       tourCode: newInv.tourCode || '',
       status: 'Posted',
       lines
-    }, { currentUser, validate: true });
+    }, { currentUser, validate: true, syncExisting: syncPostedJournal });
 
     newInv.journalEntryId = journal.id;
     newInv.journalEntryNumber = journal.entryNumber;
     newInv.taxConfigSnapshot = resolvedSalesTax.snapshot;
     if (withheldPphAmount > 0 && pphPrepaidCode) {
       newInv.remainingAmount = newInv.status === 'Lunas' ? 0 : Math.max(0, netArDebit - Number(newInv.paidAmount || 0));
+    }
+    if (syncPostedJournal) {
+      await recordAuditLog({
+        userName: currentUser?.fullName || 'Staff Keuangan',
+        action: 'EDIT_POSTED_INVOICE',
+        entityType: 'sales_invoices',
+        entityId: newInv.id,
+        referenceNo: newInv.invoiceNumber,
+        afterData: {
+          totalAmount: newInv.totalAmount,
+          dpp: newInv.dpp,
+          ppnAmount: newInv.ppnAmount,
+          journalEntryNumber: journal.entryNumber,
+          status: newInv.status
+        },
+        reason: 'Edit faktur penjualan terposting & sinkronisasi otomatis Jurnal/COA'
+      });
     }
   }
 
@@ -3727,6 +3783,15 @@ export async function receiveSalesPayment({ invoice, paymentDate, amount, cashAc
 }
 
 export async function deleteSalesInvoice(id, currentUser = null) {
+  const [existingPayments, existingAllocations] = await Promise.all([
+    fetchPayments(),
+    fetchPaymentAllocations()
+  ]);
+  const delCheck = validateInvoiceCanBeDeletedOrVoided({ id }, 'sales', existingPayments, existingAllocations);
+  if (!delCheck.ok) {
+    throw new Error(delCheck.message);
+  }
+
   const supabase = getSupabase();
   if (supabase) {
     try {
@@ -3757,6 +3822,21 @@ export async function voidSalesInvoice(invoice, reason = 'Dibatalkan oleh penggu
   }
   if (!String(reason || '').trim()) {
     throw new Error('Alasan Void faktur wajib diisi.');
+  }
+
+  // Aturan Tahap 3.1 & 3.6: Tolak void jika masih ada pembayaran aktif atau periode terkunci
+  const [existingPayments, existingAllocations, periods] = await Promise.all([
+    fetchPayments(),
+    fetchPaymentAllocations(),
+    fetchAccountingPeriods()
+  ]);
+  const delCheck = validateInvoiceCanBeDeletedOrVoided(invoice, 'sales', existingPayments, existingAllocations);
+  if (!delCheck.ok) {
+    throw new Error(delCheck.message);
+  }
+  const periodCheck = validatePeriodNotLocked(invoice.invoiceDate, periods);
+  if (!periodCheck.ok) {
+    throw new Error(periodCheck.message);
   }
 
   // Reversal semua jurnal Posted terkait faktur ini (jurnal penjualan + jurnal penerimaan kas jika ada)
@@ -4452,3 +4532,452 @@ export async function deleteTourBooking(id) {
 
 
 
+// ==============================================================================
+// 14. ALUR PEMBAYARAN DUA LANGKAH (PAYMENTS & PAYMENT ALLOCATIONS — POLA JURNAL.ID)
+// ==============================================================================
+
+export async function fetchPayments() {
+  const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.PAYMENTS, []);
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('payments').select('*').order('payment_date', { ascending: false });
+      if (!error && data) {
+        const mapped = data.map(p => ({
+          id: p.id,
+          paymentNumber: p.payment_number,
+          paymentType: p.payment_type,
+          paymentDate: p.payment_date,
+          cashAccountCode: p.cash_account_code,
+          cashAccountName: p.cash_account_name || '',
+          paymentMethod: p.payment_method || 'bank',
+          partnerId: p.partner_id || null,
+          partnerName: p.partner_name || '',
+          totalAmount: Number(p.total_amount || 0),
+          notes: p.notes || '',
+          status: p.status || 'Posted',
+          journalEntryId: p.journal_entry_id || null,
+          journalEntryNumber: p.journal_entry_number || '',
+          reversalJournalId: p.reversal_journal_id || null,
+          reversalJournalNumber: p.reversal_journal_number || '',
+          createdBy: p.created_by || 'Sistem',
+          createdAt: p.created_at,
+          voidedAt: p.voided_at || null,
+          voidedBy: p.voided_by || null,
+          voidReason: p.void_reason || ''
+        }));
+        return mergeRemoteAndLocal(mapped, localCache, 'paymentNumber');
+      }
+    } catch (err) {
+      console.warn('Error fetching payments:', err);
+    }
+  }
+  return localCache;
+}
+
+export async function fetchPaymentAllocations() {
+  const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.PAYMENT_ALLOCATIONS, []);
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('payment_allocations').select('*');
+      if (!error && data) {
+        const mapped = data.map(a => ({
+          id: a.id,
+          paymentId: a.payment_id,
+          invoiceType: a.invoice_type,
+          invoiceId: a.invoice_id,
+          invoiceNumber: a.invoice_number,
+          amount: Number(a.amount || 0),
+          createdAt: a.created_at
+        }));
+        return mergeRemoteAndLocal(mapped, localCache);
+      }
+    } catch (err) {
+      console.warn('Error fetching payment_allocations:', err);
+    }
+  }
+  return localCache;
+}
+
+/**
+ * Buat Transaksi Pengiriman / Penerimaan Bayaran (Dua Langkah) secara atomik.
+ * Membuat: Payment + Allocations + Jurnal Otomatis + Update Status Invoice + Audit Log.
+ */
+export async function createTwoStepPayment({
+  paymentType = 'penerimaan', // 'pengiriman' (Pembelian) | 'penerimaan' (Penjualan)
+  paymentNumber = '',
+  paymentDate = new Date().toISOString().slice(0, 10),
+  cashAccountCode,
+  cashAccountName = '',
+  paymentMethod = 'bank',
+  partnerId = null,
+  partnerName = '',
+  notes = '',
+  allocations = [], // [{ invoiceId, invoiceNumber, amount }]
+  currentUser = null,
+  coaList = [],
+  coaMappings = [],
+  taxSettings = null
+}) {
+  const invoiceType = paymentType === 'pengiriman' ? 'purchase' : 'sales';
+
+  const [
+    existingPayments,
+    existingAllocations,
+    accountingPeriods,
+    sequences,
+    allCoa,
+    allMappings,
+    resolvedTaxSettings,
+    invoices
+  ] = await Promise.all([
+    fetchPayments(),
+    fetchPaymentAllocations(),
+    fetchAccountingPeriods(),
+    fetchJournalSequences(),
+    coaList.length > 0 ? Promise.resolve(coaList) : fetchCOA(),
+    coaMappings.length > 0 ? Promise.resolve(coaMappings) : fetchCoaMappings(),
+    taxSettings ? Promise.resolve(taxSettings) : fetchTaxSettings(coaList),
+    invoiceType === 'purchase' ? fetchPurchaseRequests() : fetchSalesInvoices()
+  ]);
+
+  const finalPaymentNo = String(paymentNumber || '').trim() || generatePaymentNumber({
+    paymentType,
+    paymentDate,
+    existingPayments,
+    sequences
+  });
+
+  const validation = validatePaymentCreation({
+    paymentType,
+    paymentNumber: finalPaymentNo,
+    paymentDate,
+    cashAccountCode,
+    allocations,
+    invoices,
+    existingPayments,
+    existingAllocations,
+    accountingPeriods,
+    coaList: allCoa
+  });
+
+  if (!validation.isValid) {
+    throw new Error(validation.errors[0]);
+  }
+
+  const totalAmount = validation.totalAllocated;
+  const resolvedCashName = cashAccountName || allCoa.find(c => c.code === cashAccountCode)?.name || 'Kas / Bank';
+  const paymentId = `pay-${Date.now()}`;
+  const actor = currentUser?.fullName || 'Staff Keuangan';
+
+  const journalLines = buildTwoStepPaymentJournalLines({
+    paymentType,
+    paymentNumber: finalPaymentNo,
+    cashAccountCode,
+    cashAccountName: resolvedCashName,
+    allocations,
+    invoices,
+    coaList: allCoa,
+    coaMappings: allMappings,
+    taxSettings: resolvedTaxSettings
+  });
+
+  const journalType = paymentType === 'pengiriman' ? 'Jurnal Pengeluaran Kas' : 'Jurnal Penerimaan Kas';
+  const sourceModule = paymentType === 'pengiriman' ? 'Pengiriman Bayaran' : 'Penerimaan Bayaran';
+
+  // Snapshot sebelum transaksi untuk rollback lokal bila gagal di tengah
+  const prevPayments = getLocal(STORAGE_KEYS.PAYMENTS, []);
+  const prevAllocs = getLocal(STORAGE_KEYS.PAYMENT_ALLOCATIONS, []);
+  const prevJournals = getLocal(STORAGE_KEYS.JOURNAL_ENTRIES, []);
+  const prevSales = getLocal(STORAGE_KEYS.SALES_INVOICES, []);
+  const prevPurchases = getLocal(STORAGE_KEYS.PURCHASES, []);
+
+  try {
+    // 1. Posting Jurnal Pembayaran
+    const journal = await saveJournalEntry({
+      entryDate: paymentDate,
+      journalType,
+      sourceModule,
+      referenceId: paymentId,
+      referenceNo: finalPaymentNo,
+      description: `${sourceModule} ${finalPaymentNo}${partnerName ? ` - ${partnerName}` : ''}`,
+      vendorOrCustomer: partnerName || '',
+      department: 'Finance & Accounting',
+      status: 'Posted',
+      lines: journalLines
+    }, { currentUser, validate: true });
+
+    const newPayment = {
+      id: paymentId,
+      paymentNumber: finalPaymentNo,
+      paymentType,
+      paymentDate,
+      cashAccountCode,
+      cashAccountName: resolvedCashName,
+      paymentMethod,
+      partnerId,
+      partnerName,
+      totalAmount,
+      notes,
+      status: 'Posted',
+      journalEntryId: journal.id,
+      journalEntryNumber: journal.entryNumber,
+      createdBy: actor,
+      createdAt: new Date().toISOString()
+    };
+
+    const newAllocs = allocations.map((a, idx) => ({
+      id: `${paymentId}-A${idx + 1}`,
+      paymentId,
+      invoiceType,
+      invoiceId: a.invoiceId,
+      invoiceNumber: a.invoiceNumber || '',
+      amount: Number(a.amount),
+      createdAt: new Date().toISOString()
+    }));
+
+    const supabase = getSupabase();
+    if (supabase) {
+      try {
+        await supabase.from('payments').insert({
+          id: newPayment.id,
+          payment_number: newPayment.paymentNumber,
+          payment_type: newPayment.paymentType,
+          payment_date: newPayment.paymentDate,
+          cash_account_code: newPayment.cashAccountCode,
+          cash_account_name: newPayment.cashAccountName,
+          payment_method: newPayment.paymentMethod,
+          partner_id: newPayment.partnerId,
+          partner_name: newPayment.partnerName,
+          total_amount: newPayment.totalAmount,
+          notes: newPayment.notes,
+          status: 'Posted',
+          journal_entry_id: newPayment.journalEntryId,
+          journal_entry_number: newPayment.journalEntryNumber,
+          created_by: newPayment.createdBy
+        });
+        await supabase.from('payment_allocations').insert(
+          newAllocs.map(a => ({
+            id: a.id,
+            payment_id: a.paymentId,
+            invoice_type: a.invoiceType,
+            invoice_id: a.invoiceId,
+            invoice_number: a.invoiceNumber,
+            amount: a.amount
+          }))
+        );
+      } catch (err) {
+        console.warn('Supabase insert two-step payment fallback notice:', err);
+      }
+    }
+
+    const updatedPayments = [newPayment, ...existingPayments];
+    const updatedAllocs = [...existingAllocations, ...newAllocs];
+    setLocal(STORAGE_KEYS.PAYMENTS, updatedPayments);
+    setLocal(STORAGE_KEYS.PAYMENT_ALLOCATIONS, updatedAllocs);
+
+    // 2. Hitung ulang & update status masing-masing invoice dari total alokasi aktif
+    for (const alloc of newAllocs) {
+      const inv = invoices.find(i => i.id === alloc.invoiceId);
+      if (!inv) continue;
+      const calc = calculateInvoiceStatusFromAllocations({
+        invoice: inv,
+        invoiceType,
+        payments: updatedPayments,
+        allocations: updatedAllocs
+      });
+      if (invoiceType === 'sales') {
+        await saveSalesInvoice({
+          ...inv,
+          paidAmount: calc.paidAmount,
+          remainingAmount: calc.remainingAmount,
+          status: calc.status
+        }, { postNow: false, currentUser });
+      } else {
+        await savePurchaseRequest({
+          ...inv,
+          paidAmount: calc.paidAmount,
+          remainingPayable: calc.remainingAmount,
+          status: calc.status
+        });
+      }
+    }
+
+    await recordAuditLog({
+      userName: actor,
+      action: 'CREATE_PAYMENT',
+      entityType: 'payments',
+      entityId: newPayment.id,
+      referenceNo: newPayment.paymentNumber,
+      beforeData: null,
+      afterData: {
+        paymentNumber: newPayment.paymentNumber,
+        paymentType,
+        totalAmount,
+        journalEntryNumber: journal.entryNumber,
+        allocations: newAllocs.map(a => ({ invoiceNumber: a.invoiceNumber, amount: a.amount }))
+      },
+      reason: notes || `${sourceModule} ${finalPaymentNo}`
+    });
+
+    return { payment: newPayment, allocations: newAllocs, journal };
+  } catch (err) {
+    // Rollback local state bila terjadi kegagalan di tengah proses
+    setLocal(STORAGE_KEYS.PAYMENTS, prevPayments);
+    setLocal(STORAGE_KEYS.PAYMENT_ALLOCATIONS, prevAllocs);
+    setLocal(STORAGE_KEYS.JOURNAL_ENTRIES, prevJournals);
+    setLocal(STORAGE_KEYS.SALES_INVOICES, prevSales);
+    setLocal(STORAGE_KEYS.PURCHASES, prevPurchases);
+    throw err;
+  }
+}
+
+/**
+ * Batalkan (Soft-Void) Pembayaran + Jurnal Pembalik + Update Status Invoice Terdampak.
+ */
+export async function voidTwoStepPayment(payment, reason = '', currentUser = null) {
+  if (!payment) throw new Error('Data pembayaran tidak ditemukan.');
+  if (payment.status === 'Void') {
+    throw new Error(`Pembayaran ${payment.paymentNumber} sudah dibatalkan (Void).`);
+  }
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) {
+    throw new Error('Alasan pembatalan pembayaran wajib diisi.');
+  }
+
+  const [
+    existingPayments,
+    existingAllocations,
+    accountingPeriods,
+    allJournals,
+    salesInvoices,
+    purchaseRequests
+  ] = await Promise.all([
+    fetchPayments(),
+    fetchPaymentAllocations(),
+    fetchAccountingPeriods(),
+    fetchJournalEntries(),
+    fetchSalesInvoices(),
+    fetchPurchaseRequests()
+  ]);
+
+  // Cek periode akuntansi
+  const periodCheck = validatePeriodNotLocked(payment.paymentDate, accountingPeriods);
+  if (!periodCheck.ok) {
+    throw new Error(periodCheck.message);
+  }
+
+  const actor = currentUser?.fullName || 'Staff Keuangan';
+  const prevPayments = getLocal(STORAGE_KEYS.PAYMENTS, []);
+  const prevJournals = getLocal(STORAGE_KEYS.JOURNAL_ENTRIES, []);
+  const prevSales = getLocal(STORAGE_KEYS.SALES_INVOICES, []);
+  const prevPurchases = getLocal(STORAGE_KEYS.PURCHASES, []);
+
+  try {
+    // 1. Jurnal Pembalik (Reversal) untuk jurnal pembayaran
+    let reversalEntry = null;
+    const origJournal = allJournals.find(j =>
+      j.id === payment.journalEntryId ||
+      (payment.journalEntryNumber && j.entryNumber === payment.journalEntryNumber) ||
+      (j.referenceId === payment.id && j.status === 'Posted')
+    );
+    if (origJournal && origJournal.status === 'Posted') {
+      reversalEntry = await reverseJournalEntry(
+        origJournal,
+        `Pembatalan Pembayaran ${payment.paymentNumber}: ${cleanReason}`,
+        currentUser,
+        { skipSourceSync: true }
+      );
+    }
+
+    // 2. Soft-void payment header
+    const voidedAt = new Date().toISOString();
+    const voidedPayment = {
+      ...payment,
+      status: 'Void',
+      voidedAt,
+      voidedBy: actor,
+      voidReason: cleanReason,
+      reversalJournalId: reversalEntry?.id || null,
+      reversalJournalNumber: reversalEntry?.entryNumber || ''
+    };
+
+    const supabase = getSupabase();
+    if (supabase) {
+      try {
+        await supabase.from('payments').update({
+          status: 'Void',
+          voided_at: voidedAt,
+          voided_by: actor,
+          void_reason: cleanReason,
+          reversal_journal_id: voidedPayment.reversalJournalId,
+          reversal_journal_number: voidedPayment.reversalJournalNumber
+        }).eq('id', payment.id);
+      } catch (err) {
+        console.warn('Supabase void payment notice:', err);
+      }
+    }
+
+    const updatedPayments = existingPayments.map(p => (p.id === payment.id ? voidedPayment : p));
+    setLocal(STORAGE_KEYS.PAYMENTS, updatedPayments);
+
+    // 3. Recalculate semua invoice yang dialokasikan oleh pembayaran ini
+    const affectedAllocs = existingAllocations.filter(a => a.paymentId === payment.id);
+    const updatedInvoices = [];
+
+    for (const alloc of affectedAllocs) {
+      const list = alloc.invoiceType === 'sales' ? salesInvoices : purchaseRequests;
+      const inv = list.find(i => i.id === alloc.invoiceId);
+      if (!inv) continue;
+
+      const calc = calculateInvoiceStatusFromAllocations({
+        invoice: inv,
+        invoiceType: alloc.invoiceType,
+        payments: updatedPayments,
+        allocations: existingAllocations
+      });
+
+      if (alloc.invoiceType === 'sales') {
+        const saved = await saveSalesInvoice({
+          ...inv,
+          paidAmount: calc.paidAmount,
+          remainingAmount: calc.remainingAmount,
+          status: calc.status
+        }, { postNow: false, currentUser });
+        updatedInvoices.push(saved);
+      } else {
+        const saved = await savePurchaseRequest({
+          ...inv,
+          paidAmount: calc.paidAmount,
+          remainingPayable: calc.remainingAmount,
+          status: calc.status
+        });
+        updatedInvoices.push(saved);
+      }
+    }
+
+    await recordAuditLog({
+      userName: actor,
+      action: 'VOID_PAYMENT',
+      entityType: 'payments',
+      entityId: payment.id,
+      referenceNo: payment.paymentNumber,
+      beforeData: { status: payment.status, totalAmount: payment.totalAmount },
+      afterData: {
+        status: 'Void',
+        reversalJournalNumber: reversalEntry?.entryNumber || null,
+        affectedInvoices: affectedAllocs.map(a => a.invoiceNumber)
+      },
+      reason: cleanReason
+    });
+
+    return { payment: voidedPayment, reversalEntry, updatedInvoices };
+  } catch (err) {
+    setLocal(STORAGE_KEYS.PAYMENTS, prevPayments);
+    setLocal(STORAGE_KEYS.JOURNAL_ENTRIES, prevJournals);
+    setLocal(STORAGE_KEYS.SALES_INVOICES, prevSales);
+    setLocal(STORAGE_KEYS.PURCHASES, prevPurchases);
+    throw err;
+  }
+}

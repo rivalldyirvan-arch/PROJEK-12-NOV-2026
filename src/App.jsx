@@ -55,6 +55,8 @@ import {
   fetchTourBudgets,
   fetchTourBookings,
   fetchTaxSettings,
+  fetchPayments,
+  fetchPaymentAllocations,
   testSupabaseConnection 
 } from './lib/databaseService';
 
@@ -118,6 +120,8 @@ function MainAppContent() {
   const [tourBudgets, setTourBudgets] = useState([]);
   const [tourBookings, setTourBookings] = useState([]);
   const [taxSettings, setTaxSettings] = useState(null);
+  const [payments, setPayments] = useState([]);
+  const [paymentAllocations, setPaymentAllocations] = useState([]);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -129,7 +133,7 @@ function MainAppContent() {
       setLoading(true);
     }
     try {
-      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, toursData, itinData, budgetData, bookingData, taxSet, conn] = await Promise.all([
+      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, toursData, itinData, budgetData, bookingData, taxSet, payData, allocData, conn] = await Promise.all([
         fetchCOA(),
         fetchVendors(),
         fetchProducts(),
@@ -155,6 +159,8 @@ function MainAppContent() {
         fetchTourBudgets(),
         fetchTourBookings(),
         fetchTaxSettings(),
+        fetchPayments(),
+        fetchPaymentAllocations(),
         testSupabaseConnection()
       ]);
 
@@ -183,6 +189,8 @@ function MainAppContent() {
       setTourBudgets(budgetData || []);
       setTourBookings(bookingData || []);
       setTaxSettings(taxSet || null);
+      setPayments(payData || []);
+      setPaymentAllocations(allocData || []);
       setIsSupabaseActive(conn.connected);
     } catch (err) {
       console.error('Error loading data:', err);
@@ -415,6 +423,10 @@ function MainAppContent() {
                   coaMappings={coaMappings}
                   tourList={tourList}
                   taxSettings={taxSettings}
+                  payments={payments}
+                  paymentAllocations={paymentAllocations}
+                  journalSequences={journalSequences}
+                  accountingPeriods={accountingPeriods}
                   onRefresh={loadData}
                   onNavigateTab={setActiveTab}
                   showToast={showToast}
@@ -437,9 +449,14 @@ function MainAppContent() {
                   vendorList={vendorList}
                   productList={productList}
                   coaList={coaList}
+                  coaMappings={coaMappings}
                   tourList={tourList}
                   taxSettings={taxSettings}
                   journalEntries={journalEntriesList}
+                  payments={payments}
+                  paymentAllocations={paymentAllocations}
+                  journalSequences={journalSequences}
+                  accountingPeriods={accountingPeriods}
                   onRefresh={loadData}
                   showToast={showToast}
                 />

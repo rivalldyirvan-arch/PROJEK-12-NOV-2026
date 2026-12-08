@@ -122,7 +122,7 @@ export function buildTourAnalytics({
 
     // Actual Cost from Purchase Requests (Disetujui, Sebagian Dibayar, Lunas)
     const activePRs = purchaseRequests.filter(
-      pr => pr.tourCode === code && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status)
+      pr => pr.tourCode === code && ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status)
     );
     const actualCost = activePRs.reduce((s, pr) => s + (Number(pr.dpp) || Number(pr.subtotal) || 0), 0);
 
@@ -179,7 +179,7 @@ export function buildTourAnalytics({
   });
 
   purchaseRequests
-    .filter(pr => pr.tourCode && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status))
+    .filter(pr => pr.tourCode && ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status))
     .forEach(pr => {
       (pr.items || []).forEach(it => {
         const prod = productList.find(p => p.id === it.productId);
@@ -207,7 +207,7 @@ export function buildTourAnalytics({
   const vendorCostMap = new Map();
   let totalVendorSpend = 0;
   purchaseRequests
-    .filter(pr => pr.tourCode && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status))
+    .filter(pr => pr.tourCode && ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status))
     .forEach(pr => {
       const vName = pr.vendorName || vendorList.find(v => v.id === pr.vendorId)?.name || 'Vendor Lainnya';
       const amt = Number(pr.dpp) || Number(pr.subtotal) || 0;

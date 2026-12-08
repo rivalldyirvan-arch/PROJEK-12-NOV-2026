@@ -40,10 +40,13 @@ import {
   Info
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo, TAX_TYPES, calculateTax } from '../lib/taxRules';
-import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry, voidOrReverseSourceJournals } from '../lib/databaseService';
+import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry, voidOrReverseSourceJournals, recordAuditLog } from '../lib/databaseService';
 import { resolvePurchaseTaxAccounts } from '../lib/taxConfigService';
 import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
+import CreatePaymentModal from '../components/CreatePaymentModal';
+import PaymentDetailModal from '../components/PaymentDetailModal';
+import { getInvoicePaymentsList, validateInvoiceCanBeDeletedOrVoided } from '../lib/paymentService';
 import SearchableSelect from '../components/SearchableSelect';
 import HierarchicalCoaSelect from '../components/HierarchicalCoaSelect';
 import { COMMON_UNITS, PRODUCT_CATEGORIES } from './ProductModule';
@@ -100,16 +103,21 @@ const VENDOR_CATEGORIES = [
   'Lain-lain'
 ];
 
-const STATUS_FILTERS = ['Semua', 'Draft', 'Menunggu Persetujuan', 'Disetujui', 'Sebagian Dibayar', 'Lunas', 'Ditolak'];
+const STATUS_FILTERS = ['Semua', 'Draft', 'Menunggu Persetujuan', 'Disetujui - Belum Dibayar', 'Disetujui', 'Dibayar Sebagian', 'Sebagian Dibayar', 'Lunas', 'Ditolak'];
 
 export default function PurchaseModule({
   purchaseRequests = [],
   vendorList = [],
   productList = [],
   coaList = [],
+  coaMappings = [],
   tourList = [],
   taxSettings = null,
   journalEntries = [],
+  payments = [],
+  paymentAllocations = [],
+  journalSequences = [],
+  accountingPeriods = [],
   onRefresh,
   showToast
 }) {
@@ -119,6 +127,8 @@ export default function PurchaseModule({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPR, setEditingPR] = useState(null);
   const [printPR, setPrintPR] = useState(null);
+  const [createPaymentPR, setCreatePaymentPR] = useState(null);
+  const [selectedPaymentDetail, setSelectedPaymentDetail] = useState(null);
 
   // View Mode: 'list' (Daftar Rinci Semua) vs 'summary' (Ringkasan per Rekanan)
   const [viewMode, setViewMode] = useState('list');
@@ -244,7 +254,9 @@ export default function PurchaseModule({
     coaDebitAccount: '6-1006',
     coaCreditAccount: '2-1001',
     items: [
-      { id: 'item-1', productId: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
+      { id: 'item-1', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 },
+      { id: 'item-2', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 },
+      { id: 'item-3', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
     ]
   });
 
@@ -262,7 +274,7 @@ export default function PurchaseModule({
   // Deteksi ketidaksinkronan antara status PR aktif vs Jurnal Umum (mis. jurnal sudah Reversed/Void)
   const journalDesyncMap = useMemo(() => {
     const map = {};
-    const activeStatuses = new Set(['Disetujui', 'Sebagian Dibayar', 'Lunas']);
+    const activeStatuses = new Set(['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas']);
     for (const pr of purchaseRequests) {
       if (!activeStatuses.has(pr.status)) continue;
       const relatedApprovalJournals = journalEntries.filter(j => {
@@ -341,7 +353,9 @@ export default function PurchaseModule({
       coaDebitAccount: '6-1006',
       coaCreditAccount: '2-1001',
       items: [
-        { id: 'item-1', productId: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
+        { id: 'item-1', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 },
+        { id: 'item-2', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 },
+        { id: 'item-3', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
       ]
     });
     setIsModalOpen(true);
@@ -480,7 +494,7 @@ export default function PurchaseModule({
     const prod = mergedProductList.find(p => p.id === productId);
     if (prod) {
       item.productId = prod.id;
-      item.description = prod.name;
+      item.productName = prod.name;
       item.productType = prod.productType || 'Barang';
       item.category = prod.category || '';
       item.unit = prod.unit || item.unit || 'Unit';
@@ -717,7 +731,7 @@ export default function PurchaseModule({
         const newItems = [...formData.items];
         const targetItem = { ...newItems[newProductTargetIndex] };
         targetItem.productId = savedProd.id;
-        targetItem.description = savedProd.name;
+        targetItem.productName = savedProd.name;
         targetItem.productType = savedProd.productType || 'Barang';
         targetItem.category = savedProd.category || '';
         targetItem.unit = savedProd.unit || 'Pcs';
@@ -874,7 +888,7 @@ export default function PurchaseModule({
       map[vKey].totalNetPayable += prNet;
 
       if (pr.status === 'Menunggu Persetujuan') map[vKey].pendingCount += 1;
-      else if (pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') map[vKey].approvedCount += 1;
+      else if (pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') map[vKey].approvedCount += 1;
       else if (pr.status === 'Lunas') map[vKey].paidCount += 1;
     });
 
@@ -1080,10 +1094,12 @@ export default function PurchaseModule({
     }
   };
 
-  const postApprovalJournal = async (prObj, postedBy) => {
+  const postApprovalJournal = async (prObj, postedBy, { syncExisting = false } = {}) => {
     try {
       if (Number(prObj.ppnAmount || 0) > 0 && !resolvePpnMasukanCoa(prObj).code) {
-        showToast?.('Mapping COA PPN Masukan belum diatur di Pengaturan → Pengaturan Pajak & COA. Jurnal belum diposting agar tidak menggunakan akun yang salah.', 'error');
+        const msg = 'Mapping COA PPN Masukan belum diatur di Pengaturan → Pengaturan Pajak & COA. Jurnal belum diposting agar tidak menggunakan akun yang salah.';
+        showToast?.(msg, 'error');
+        if (syncExisting) throw new Error(msg);
         return;
       }
       const approvalEntries = buildApprovalJournalEntries(prObj);
@@ -1110,9 +1126,10 @@ export default function PurchaseModule({
           debit: e.type === 'Debit' ? e.amount : 0,
           credit: e.type === 'Kredit' ? e.amount : 0
         }))
-      }, { idempotent: true, currentUser, coaList });
+      }, { idempotent: !syncExisting, syncExisting, currentUser, coaList, validate: true });
     } catch (err) {
       console.warn('Gagal memposting jurnal pengakuan hutang pengadaan:', err);
+      if (syncExisting) throw err;
     }
   };
 
@@ -1122,36 +1139,39 @@ export default function PurchaseModule({
       showToast?.(`Pengajuan ${pr.requestNumber} sudah berstatus Ditolak dan statusnya tidak dapat diubah lagi. Silakan duplikasi menjadi nomor pengajuan baru.`, 'error');
       return;
     }
-    const approvalDate = newStatus === 'Disetujui' ? new Date().toISOString() : pr.approvalDate;
-    const approvedBy = newStatus === 'Disetujui' ? (currentUser?.fullName || 'Irfan Hakim (Direktur Keuangan)') : pr.approvedBy;
+    const effectiveStatus = newStatus === 'Disetujui' ? 'Disetujui - Belum Dibayar' : newStatus;
+    const isApproving = effectiveStatus === 'Disetujui - Belum Dibayar';
+    const approvalDate = isApproving ? new Date().toISOString() : pr.approvalDate;
+    const approvedBy = isApproving ? (currentUser?.fullName || 'Irfan Hakim (Direktur Keuangan)') : pr.approvedBy;
     const totalPayable = Number(pr.totalPayable || pr.grandTotal || 0);
     const updated = {
       ...pr,
-      status: newStatus,
+      status: effectiveStatus,
       approvalDate,
       approvedBy,
-      ...(newStatus === 'Ditolak' ? { paidAmount: 0, remainingPayable: totalPayable } : {})
+      ...(effectiveStatus === 'Ditolak' ? { paidAmount: 0, remainingPayable: totalPayable } : {})
     };
     await savePurchaseRequest(updated);
 
     // Ketentuan: Diakui sebagai hutang dan masuk ke pembukuan/jurnal ke akun masing-masing ketika statusnya sudah Disetujui
-    if (newStatus === 'Disetujui') {
+    const wasApprovedOrPaid = ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status);
+    if (isApproving) {
       await postApprovalJournal(updated, approvedBy);
-    } else if (['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status) && ['Ditolak', 'Draft'].includes(newStatus)) {
+    } else if (wasApprovedOrPaid && ['Ditolak', 'Draft'].includes(effectiveStatus)) {
       // Jika pengajuan yang sudah Approved/Lunas ditolak atau dikembalikan ke Draft, otomatis reversal/void jurnal terkait
       await voidOrReverseSourceJournals({
         sourceId: pr.id,
         referenceNo: pr.requestNumber,
-        reason: `Status pengajuan ${pr.requestNumber} diubah dari ${pr.status} menjadi ${newStatus}`,
+        reason: `Status pengajuan ${pr.requestNumber} diubah dari ${pr.status} menjadi ${effectiveStatus}`,
         currentUser,
-        forceReversal: newStatus === 'Ditolak'
+        forceReversal: effectiveStatus === 'Ditolak'
       });
     }
 
     showToast?.(
-      newStatus === 'Ditolak' && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status)
+      effectiveStatus === 'Ditolak' && wasApprovedOrPaid
         ? `Pengajuan ${pr.requestNumber} diubah menjadi Ditolak & jurnal terkait otomatis di-reversal.`
-        : `Pengajuan ${pr.requestNumber} status diubah ke ${newStatus}`,
+        : `Pengajuan ${pr.requestNumber} status diubah ke ${effectiveStatus}`,
       'success'
     );
     onRefresh();
@@ -1162,8 +1182,13 @@ export default function PurchaseModule({
       showToast?.(`Pengajuan ${pr.requestNumber} sudah berstatus Ditolak (tersimpan sebagai arsip audit trail).`, 'info');
       return;
     }
+    const guard = validateInvoiceCanBeDeletedOrVoided('purchase', pr.id, payments, paymentAllocations);
+    if (!guard.ok) {
+      showToast?.(guard.message, 'error');
+      return;
+    }
     const isLunas = pr.status === 'Lunas';
-    const hasJournal = ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status);
+    const hasJournal = ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status);
     const confirmMsg = hasJournal
       ? `Pengajuan ${pr.requestNumber} berstatus ${pr.status}.\n\nTindakan "Hapus Pengajuan" TIDAK akan menghilangkan data, melainkan:\n1. Mengubah status pengajuan menjadi "Ditolak".\n2. Membuat Jurnal Pembalik (Reversal) otomatis yang menetralkan COA, Buku Besar, Neraca Saldo, Neraca, Laba Rugi, dan Arus Kas.\n\nLanjutkan?`
       : `Ubah status pengajuan ${pr.requestNumber} menjadi "Ditolak"?\n\n(Data pengajuan tetap tersimpan sebagai arsip dan tidak dihapus permanen.)`;
@@ -1411,7 +1436,15 @@ export default function PurchaseModule({
       return;
     }
 
-    const firstItemCoa = formData.items?.[0]?.coaId || '6-1006';
+    const filledItems = (formData.items || []).filter(
+      (it) => Boolean(it.productId) || Boolean(String(it.description || '').trim()) || Number(it.unitPrice || 0) > 0
+    );
+    if (filledItems.length === 0) {
+      alert('Minimal 1 baris produk / item pengadaan wajib diisi!');
+      return;
+    }
+
+    const firstItemCoa = filledItems[0]?.coaId || '6-1006';
     const isDuplicateNum = !editingPR && purchaseRequests.some(
       r => String(r.requestNumber || '').trim().toUpperCase() === String(formData.requestNumber || '').trim().toUpperCase()
     );
@@ -1420,11 +1453,29 @@ export default function PurchaseModule({
       : formData.requestNumber;
 
     // Pengajuan berstatus Ditolak tidak boleh diubah statusnya lagi
-    const enforcedStatus = editingPR?.status === 'Ditolak' ? 'Ditolak' : formData.status;
+    const postedStatuses = ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'];
+    const wasPosted = Boolean(editingPR && postedStatuses.includes(editingPR.status));
+    const paidAmount = Number(editingPR?.paidAmount || 0);
+    const newTotalPayable = Number(formData.totalPayable || formData.grandTotal || 0);
+
+    if (wasPosted && newTotalPayable < paidAmount - 0.01) {
+      alert(`Total tagihan baru (${formatRupiah(newTotalPayable)}) tidak boleh lebih kecil dari pembayaran yang sudah dilakukan (${formatRupiah(paidAmount)}). Batalkan pembayaran terlebih dahulu.`);
+      return;
+    }
+
+    const remainingPayable = Math.max(0, newTotalPayable - paidAmount);
+    const enforcedStatus = editingPR?.status === 'Ditolak'
+      ? 'Ditolak'
+      : wasPosted
+        ? (paidAmount > 0 ? (remainingPayable <= 0.01 ? 'Lunas' : 'Dibayar Sebagian') : (editingPR.status === 'Disetujui' ? 'Disetujui - Belum Dibayar' : editingPR.status))
+        : formData.status;
 
     const payload = {
       ...formData,
+      items: filledItems,
       status: enforcedStatus,
+      paidAmount,
+      remainingPayable,
       requestNumber: finalRequestNumber,
       id: editingPR ? editingPR.id : `pr-${Date.now()}`,
       coaDebitAccount: firstItemCoa,
@@ -1432,11 +1483,41 @@ export default function PurchaseModule({
     };
 
     try {
+      if (wasPosted) {
+        await postApprovalJournal(payload, currentUser?.fullName || payload.approvedBy || 'Sistem', { syncExisting: true });
+      }
       const saved = await savePurchaseRequest(payload);
-      if (saved.status === 'Disetujui' && editingPR?.status !== 'Disetujui') {
+      if (!wasPosted && (saved.status === 'Disetujui' || saved.status === 'Disetujui - Belum Dibayar')) {
         await postApprovalJournal(saved, currentUser?.fullName || saved.requesterName || 'Sistem');
       }
-      showToast?.(`Pengajuan ${finalRequestNumber} berhasil disimpan`, 'success');
+      if (wasPosted) {
+        await recordAuditLog({
+          userName: currentUser?.fullName || 'Staff Keuangan',
+          action: 'EDIT_POSTED_PURCHASE',
+          entityType: 'purchase_requests',
+          entityId: saved.id,
+          referenceNo: saved.requestNumber,
+          beforeData: {
+            totalPayable: editingPR.totalPayable,
+            dpp: editingPR.dpp,
+            ppnAmount: editingPR.ppnAmount,
+            status: editingPR.status
+          },
+          afterData: {
+            totalPayable: saved.totalPayable,
+            dpp: saved.dpp,
+            ppnAmount: saved.ppnAmount,
+            status: saved.status
+          },
+          reason: 'Edit pengajuan pembelian terposting & sinkronisasi otomatis Jurnal/COA'
+        });
+      }
+      showToast?.(
+        wasPosted
+          ? `Pengajuan ${finalRequestNumber} berhasil disimpan & Jurnal/COA/Laporan otomatis disinkronkan.`
+          : `Pengajuan ${finalRequestNumber} berhasil disimpan`,
+        'success'
+      );
       setIsModalOpen(false);
       onRefresh();
     } catch (err) {
@@ -1556,7 +1637,9 @@ export default function PurchaseModule({
                     'Draft': 'bg-slate-100 text-slate-700',
                     'Menunggu Persetujuan': 'bg-amber-100 text-amber-800 border-amber-200',
                     'Disetujui': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                    'Disetujui - Belum Dibayar': 'bg-emerald-100 text-emerald-800 border-emerald-200',
                     'Sebagian Dibayar': 'bg-sky-100 text-sky-800 border-sky-200',
+                    'Dibayar Sebagian': 'bg-sky-100 text-sky-800 border-sky-200',
                     'Ditolak': 'bg-rose-100 text-rose-800',
                     'Lunas': 'bg-teal-100 text-teal-800'
                   };
@@ -1763,21 +1846,18 @@ export default function PurchaseModule({
                           {pr.status === 'Menunggu Persetujuan' && !hasPermission('approve_purchase') && (
                             <span className="text-[10px] text-slate-400 italic">Menunggu Review</span>
                           )}
-                          {(pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') && hasPermission('pay_purchase') && (
+                          {(pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') && hasPermission('pay_purchase') && (
                             <button
                               type="button"
-                              onClick={() => {
-                                const vInfo = vendorList.find(v => v.id === pr.vendorId) || { vendorId: pr.vendorId, vendorName: pr.vendorName };
-                                handleOpenPaymentModal([pr], vInfo);
-                              }}
-                              className="px-2.5 py-1 text-[10px] font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-md transition flex items-center gap-1"
+                              onClick={() => setCreatePaymentPR(pr)}
+                              className="px-2.5 py-1 text-[10px] font-extrabold text-white bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-700 hover:to-emerald-700 rounded-md transition flex items-center gap-1"
                             >
                               <CheckCircle className="w-3 h-3" />
-                              <span>Konfirmasi LUNAS</span>
+                              <span>Buat Pembayaran</span>
                             </button>
                           )}
-                          {(pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') && !hasPermission('pay_purchase') && (
-                            <span className="text-[10px] text-emerald-600 font-semibold">Disetujui</span>
+                          {(pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') && !hasPermission('pay_purchase') && (
+                            <span className="text-[10px] text-emerald-600 font-semibold">{pr.status}</span>
                           )}
                           {pr.status === 'Ditolak' && (
                             <button
@@ -2035,7 +2115,7 @@ export default function PurchaseModule({
                   {formData.items.map((item, index) => (
                     <div key={item.id || index} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-lg border border-slate-200">
                       {/* 1. Searchable Dropdown Produk */}
-                      <div className="md:col-span-3 space-y-1">
+                      <div className="md:col-span-3">
                         <SearchableSelect
                           value={item.productId || ''}
                           onChange={(val) => handleProductSelect(index, val)}
@@ -2052,30 +2132,35 @@ export default function PurchaseModule({
                           placeholder="Pilih Produk / Jasa..."
                           searchPlaceholder="Cari nama atau SKU..."
                           size="sm"
+                          className="h-9 !rounded-md"
+                          renderSelected={(opt) => opt ? (
+                            <div className="flex items-center gap-1.5 truncate">
+                              {opt.code && (
+                                <span className="font-mono font-bold text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 flex-shrink-0">
+                                  {opt.code}
+                                </span>
+                              )}
+                              <span className="font-semibold text-slate-800 truncate">
+                                {opt.label}
+                              </span>
+                            </div>
+                          ) : null}
                           actionPosition="bottom"
                           actionOption={{
                             label: '➕ Tambah Produk / Jasa Baru',
                             onSelect: () => handleOpenNewProductModal(index)
                           }}
                         />
-                        <div className="text-[10px] text-emerald-700 font-medium px-1 truncate">
-                          {item.productType ? `${item.productType} • ` : ''}
-                          {item.category ? `${item.category} • ` : ''}
-                          COA Debit: <span className="font-mono font-bold">{item.coaId || '6105'}</span>
-                          {' — '}
-                          {coaList.find(c => c.code === (item.coaId || '6105'))?.name || 'Beban Pengadaan'}
-                        </div>
                       </div>
 
                       {/* 2. Deskripsi Item */}
                       <div className="md:col-span-3">
                         <input
                           type="text"
-                          required
-                          placeholder="Deskripsi item barang / jasa"
+                          placeholder="Deskripsi / keterangan item"
                           value={item.description}
                           onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                          className="w-full h-9 px-2.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500"
                         />
                       </div>
 
@@ -2087,7 +2172,7 @@ export default function PurchaseModule({
                           placeholder="Qty"
                           value={item.qty}
                           onChange={(e) => handleItemChange(index, 'qty', e.target.value)}
-                          className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-center font-bold"
+                          className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-md text-center font-bold"
                         />
                       </div>
 
@@ -2098,18 +2183,22 @@ export default function PurchaseModule({
                           placeholder="Satuan"
                           value={item.unit}
                           onChange={(e) => handleItemChange(index, 'unit', e.target.value)}
-                          className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-center"
+                          className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-md text-center"
                         />
                       </div>
 
                       {/* 5. Harga Satuan */}
                       <div className="md:col-span-2">
                         <input
-                          type="number"
-                          placeholder="Harga Satuan"
-                          value={item.unitPrice}
-                          onChange={(e) => handleItemChange(index, 'unitPrice', e.target.value)}
-                          className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-right font-mono font-semibold"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="0"
+                          value={item.unitPrice ? Number(item.unitPrice).toLocaleString('id-ID') : ''}
+                          onChange={(e) => {
+                            const raw = e.target.value.replace(/[^0-9]/g, '');
+                            handleItemChange(index, 'unitPrice', raw === '' ? 0 : Number(raw));
+                          }}
+                          className="w-full h-9 px-2 text-xs bg-white border border-slate-300 rounded-md text-right font-mono font-semibold"
                         />
                       </div>
 
@@ -2118,7 +2207,7 @@ export default function PurchaseModule({
                         <select
                           value={item.taxRate !== undefined ? item.taxRate : 0}
                           onChange={(e) => handleItemChange(index, 'taxRate', Number(e.target.value))}
-                          className="w-full px-1.5 py-1.5 text-[11px] bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 font-semibold"
+                          className="w-full h-9 px-1.5 text-[11px] bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-emerald-500 font-semibold"
                           title="Pilih Pajak (Bukan keharusan: Non-PPN, 1.1%, 11%)"
                         >
                           <option value={0}>0%</option>
@@ -2128,15 +2217,12 @@ export default function PurchaseModule({
                         </select>
                       </div>
 
-                      {/* 7. Subtotal & Hapus Baris */}
-                      <div className="md:col-span-1 flex items-center justify-between gap-1">
-                        <span className="text-[10px] font-mono font-bold text-slate-700 hidden md:inline truncate">
-                          {formatRupiah(item.subtotal)}
-                        </span>
+                      {/* 7. Hapus Baris */}
+                      <div className="md:col-span-1 flex items-center justify-end">
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(index)}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 rounded transition cursor-pointer"
                           title="Hapus Baris"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2412,7 +2498,7 @@ export default function PurchaseModule({
                   type="submit"
                   className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition shadow-xs"
                 >
-                  Simpan Pengajuan
+                  {editingPR ? 'Simpan' : 'Simpan Pengajuan'}
                 </button>
               </div>
             </form>
@@ -2421,18 +2507,65 @@ export default function PurchaseModule({
       )}
 
       {/* Print Preview Modal */}
-      {printPR && (
-        <PurchasePrintPreviewModal
-          pr={printPR}
-          vendor={vendorList.find(v => v.id === printPR.vendorId)}
-          coaList={coaList}
-          onClose={() => setPrintPR(null)}
-          onDelete={printPR.status === 'Lunas' ? (pr) => {
-            setPrintPR(null);
-            handleDelete(pr);
-          } : undefined}
-        />
-      )}
+      {printPR && (() => {
+        const activePrintPR = purchaseRequests.find(p => p.id === printPR.id) || printPR;
+        const prTwoStepPayments = getInvoicePaymentsList('purchase', activePrintPR.id, payments, paymentAllocations);
+        return (
+          <PurchasePrintPreviewModal
+            pr={activePrintPR}
+            vendor={vendorList.find(v => v.id === activePrintPR.vendorId)}
+            coaList={coaList}
+            twoStepPayments={prTwoStepPayments}
+            onClose={() => setPrintPR(null)}
+            onDelete={activePrintPR.status === 'Lunas' ? (pr) => {
+              setPrintPR(null);
+              handleDelete(pr);
+            } : undefined}
+            onCreatePayment={hasPermission('pay_purchase') ? (pr) => setCreatePaymentPR(pr) : null}
+            onSelectPayment={(pay, openVoidDirectly = false) =>
+              setSelectedPaymentDetail({ payment: pay, openVoidDirectly })
+            }
+          />
+        );
+      })()}
+
+      {/* Modal Buat Pembayaran Two-Step (Pengiriman Bayaran) */}
+      <CreatePaymentModal
+        isOpen={Boolean(createPaymentPR)}
+        onClose={() => setCreatePaymentPR(null)}
+        paymentType="pengiriman"
+        initialInvoice={createPaymentPR}
+        availableInvoices={purchaseRequests}
+        coaList={coaList}
+        coaMappings={coaMappings}
+        taxSettings={taxSettings}
+        payments={payments}
+        paymentAllocations={paymentAllocations}
+        journalSequences={journalSequences}
+        accountingPeriods={accountingPeriods}
+        currentUser={currentUser}
+        onSuccess={async () => {
+          if (onRefresh) await onRefresh();
+        }}
+        showToast={showToast}
+      />
+
+      {/* Modal Detail & Void Pembayaran */}
+      <PaymentDetailModal
+        isOpen={Boolean(selectedPaymentDetail?.payment)}
+        onClose={() => setSelectedPaymentDetail(null)}
+        payment={selectedPaymentDetail?.payment || null}
+        paymentAllocations={paymentAllocations}
+        payments={payments}
+        purchaseRequests={purchaseRequests}
+        accountingPeriods={accountingPeriods}
+        currentUser={currentUser}
+        initialShowVoidConfirm={Boolean(selectedPaymentDetail?.openVoidDirectly)}
+        onSuccess={async () => {
+          if (onRefresh) await onRefresh();
+        }}
+        showToast={showToast}
+      />
 
       {/* Modal Pendaftaran Vendor / Supplier Baru */}
       {isNewVendorModalOpen && (

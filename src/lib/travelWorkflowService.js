@@ -1162,7 +1162,7 @@ export function computeTourClosingProfitability({
 
   // 2. Actual HPP / Cost (WAJIB dari transaksi pembelian/pengajuan aktual yang valid, BUKAN Budget Costing)
   const validPRs = (purchaseRequests || []).filter(
-    pr => pr.tourCode === code && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status)
+    pr => pr.tourCode === code && ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status)
   );
   const actualHpp = validPRs.reduce((s, pr) => s + (Number(pr.dpp) || Number(pr.subtotal) || 0), 0);
 

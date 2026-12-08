@@ -2,7 +2,16 @@ import React from 'react';
 import { X, Printer, Download, Building2, CheckCircle2, Trash2, CreditCard, Calendar, Hash, Banknote, CheckCircle } from 'lucide-react';
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
 
-export default function PurchasePrintPreviewModal({ pr, vendor, coaList, onClose, onDelete }) {
+export default function PurchasePrintPreviewModal({
+  pr,
+  vendor,
+  coaList,
+  onClose,
+  onDelete,
+  twoStepPayments = [],
+  onCreatePayment = null,
+  onSelectPayment = null
+}) {
   if (!pr) return null;
 
   const handlePrint = () => {
@@ -14,7 +23,13 @@ export default function PurchasePrintPreviewModal({ pr, vendor, coaList, onClose
     : [];
 
   const isLunas = pr.status === 'Lunas';
-  const isSebagian = pr.status === 'Sebagian Dibayar';
+  const isSebagian = pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian';
+  const isApproved = pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar';
+  const totalAmount = Number(pr.totalPayable || pr.grandTotal || pr.totalAmount || 0);
+  const paidAmount = Number(pr.paidAmount || 0);
+  const remainingAmount = pr.remainingPayable !== undefined
+    ? Number(pr.remainingPayable)
+    : Math.max(0, totalAmount - paidAmount);
   const hasPembayaran = paymentHistory.length > 0 || isLunas || isSebagian;
 
   const handleDelete = () => {
@@ -300,10 +315,97 @@ export default function PurchasePrintPreviewModal({ pr, vendor, coaList, onClose
             <div>
               <span className="text-slate-500">Disetujui Oleh,</span>
               <div className="h-16 flex items-center justify-center font-bold text-emerald-800">
-                {pr.approvedBy || (pr.status === 'Disetujui' || pr.status === 'Lunas' ? 'Irfan Hakim' : '(Menunggu Approval)')}
+                {pr.approvedBy || (isApproved || isSebagian || isLunas ? 'Irfan Hakim' : '(Menunggu Approval)')}
               </div>
               <div className="border-t border-slate-300 pt-1 font-semibold text-slate-700">Direktur / Manajemen</div>
             </div>
+          </div>
+
+          {/* Interactive Two-Step Payment Section (no-print) */}
+          <div className="no-print mt-6 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Informasi Pembayaran (Pengiriman Bayaran)
+                </h4>
+                <div className="flex flex-wrap items-center gap-4 mt-1 text-xs text-slate-600">
+                  <span>Total: <strong className="text-slate-900">{formatRupiah(totalAmount)}</strong></span>
+                  <span>Sudah Dibayar: <strong className="text-emerald-700">{formatRupiah(paidAmount)}</strong></span>
+                  <span>Sisa Tagihan: <strong className="text-amber-700">{formatRupiah(remainingAmount)}</strong></span>
+                </div>
+              </div>
+              {remainingAmount > 0 && (isApproved || isSebagian) && onCreatePayment && (
+                <button
+                  type="button"
+                  onClick={() => onCreatePayment(pr)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs"
+                >
+                  <CreditCard className="w-3.5 h-3.5" /> Buat Pembayaran
+                </button>
+              )}
+            </div>
+
+            {twoStepPayments.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50/70 text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-4 font-semibold">No. Pembayaran</th>
+                      <th className="py-2 px-3 font-semibold">Tanggal</th>
+                      <th className="py-2 px-3 font-semibold">Metode</th>
+                      <th className="py-2 px-3 font-semibold">Akun Kas / Bank</th>
+                      <th className="py-2 px-3 font-semibold">Status</th>
+                      <th className="py-2 px-3 text-right font-semibold">Jumlah</th>
+                      <th className="py-2 px-4 text-right font-semibold">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {twoStepPayments.map((p) => {
+                      const isVoid = p.status === 'Void';
+                      return (
+                        <tr key={p.id} className={isVoid ? 'bg-slate-50/60 text-slate-400' : 'hover:bg-slate-50'}>
+                          <td className="py-2 px-4">
+                            <button
+                              type="button"
+                              onClick={() => onSelectPayment && onSelectPayment(p, false)}
+                              className="font-mono font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
+                            >
+                              {p.paymentNumber}
+                            </button>
+                          </td>
+                          <td className="py-2 px-3">{formatDateIndo(p.paymentDate)}</td>
+                          <td className="py-2 px-3 capitalize">{p.paymentMethod === 'kas' ? 'Kas' : 'Bank'}</td>
+                          <td className="py-2 px-3">{p.cashAccountCode} {p.cashAccountName ? `- ${p.cashAccountName}` : ''}</td>
+                          <td className="py-2 px-3">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isVoid ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                              {isVoid ? 'Void' : 'Posted'}
+                            </span>
+                          </td>
+                          <td className={`py-2 px-3 text-right font-mono font-bold ${isVoid ? 'line-through text-slate-400' : 'text-emerald-700'}`}>
+                            {formatRupiah(p.allocatedAmount ?? p.totalAmount)}
+                          </td>
+                          <td className="py-2 px-4 text-right">
+                            {!isVoid && onSelectPayment && (
+                              <button
+                                type="button"
+                                onClick={() => onSelectPayment(p, true)}
+                                className="px-2.5 py-1 text-[11px] font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md"
+                              >
+                                Batalkan Pembayaran
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="px-4 py-3.5 text-xs text-slate-500">
+                Belum ada transaksi pengiriman pembayaran dua-langkah yang tercatat untuk pengajuan ini.
+              </div>
+            )}
           </div>
         </div>
       </div>

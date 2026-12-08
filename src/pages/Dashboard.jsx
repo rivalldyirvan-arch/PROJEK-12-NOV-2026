@@ -89,14 +89,17 @@ export default function Dashboard({
     .filter(a => a.category === 'Liability')
     .reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
 
-  // 3. Hitung Pengajuan Belum Terbayarkan (Menunggu Persetujuan, Disetujui, Sebagian Dibayar)
+  // 3. Hitung Pengajuan Belum Terbayarkan (Menunggu Persetujuan, Disetujui / Disetujui - Belum Dibayar, Sebagian Dibayar / Dibayar Sebagian)
+  const isApprovedUnpaidPR = (status) =>
+    status === 'Disetujui' || status === 'Disetujui - Belum Dibayar' || status === 'Sebagian Dibayar' || status === 'Dibayar Sebagian';
+
   const pendingRequests = purchaseRequests.filter(p => p.status === 'Menunggu Persetujuan');
   const pendingNetPayable = pendingRequests.reduce((sum, p) => sum + (Number(p.remainingPayable !== undefined ? p.remainingPayable : p.totalPayable) || 0), 0);
 
-  const approvedRequests = purchaseRequests.filter(p => p.status === 'Disetujui' || p.status === 'Sebagian Dibayar');
+  const approvedRequests = purchaseRequests.filter(p => isApprovedUnpaidPR(p.status));
   const approvedNetPayable = approvedRequests.reduce((sum, p) => sum + (Number(p.remainingPayable !== undefined ? p.remainingPayable : p.totalPayable) || 0), 0);
 
-  const unpaidRequests = purchaseRequests.filter(p => p.status === 'Menunggu Persetujuan' || p.status === 'Disetujui' || p.status === 'Sebagian Dibayar');
+  const unpaidRequests = purchaseRequests.filter(p => p.status === 'Menunggu Persetujuan' || isApprovedUnpaidPR(p.status));
   const totalUnpaidNetPayable = pendingNetPayable + approvedNetPayable;
 
   // Modal State for Unpaid PRs
@@ -130,7 +133,7 @@ export default function Dashboard({
 
   const displayedRequests = unpaidRequests.filter(p => {
     if (modalFilterStatus === 'Semua') return true;
-    if (modalFilterStatus === 'Disetujui') return p.status === 'Disetujui' || p.status === 'Sebagian Dibayar';
+    if (modalFilterStatus === 'Disetujui') return isApprovedUnpaidPR(p.status);
     return p.status === modalFilterStatus;
   });
 
@@ -168,7 +171,7 @@ export default function Dashboard({
       grouped[vKey].totalDpp += (Number(pr.dpp) || 0);
       grouped[vKey].totalPph += (Number(pr.pphAmount) || 0);
       if (pr.status === 'Menunggu Persetujuan') grouped[vKey].pendingCount += 1;
-      if (pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') grouped[vKey].approvedCount += 1;
+      if (isApprovedUnpaidPR(pr.status)) grouped[vKey].approvedCount += 1;
     });
     return Object.values(grouped).sort((a, b) => b.totalNetPayable - a.totalNetPayable);
   }, [displayedRequests, vendorList]);
@@ -603,6 +606,9 @@ export default function Dashboard({
                 'Draft': 'bg-slate-100 text-slate-700',
                 'Menunggu Persetujuan': 'bg-amber-100 text-amber-800 border-amber-200',
                 'Disetujui': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        'Disetujui - Belum Dibayar': 'bg-emerald-100 text-emerald-800 border-emerald-200',
+        'Sebagian Dibayar': 'bg-sky-100 text-sky-800 border-sky-200',
+        'Dibayar Sebagian': 'bg-sky-100 text-sky-800 border-sky-200',
                 'Ditolak': 'bg-rose-100 text-rose-800',
                 'Lunas': 'bg-teal-100 text-teal-800'
               };
@@ -921,7 +927,7 @@ export default function Dashboard({
                             {group.approvedCount > 0 && (
                               <button
                                 type="button"
-                                onClick={() => handleOpenPaymentModal(group.items.filter(p => p.status === 'Disetujui' || p.status === 'Sebagian Dibayar'), group)}
+                                onClick={() => handleOpenPaymentModal(group.items.filter(p => isApprovedUnpaidPR(p.status)), group)}
                                 className="px-3 py-1.5 text-xs font-extrabold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-lg shadow-xs transition flex items-center gap-1.5 cursor-pointer border border-emerald-500/20"
                                 title={`Bayar lunas sekaligus ${group.approvedCount} pengajuan yang telah disetujui untuk ${group.vendorName}`}
                               >
@@ -973,9 +979,9 @@ export default function Dashboard({
                                     <td className="py-2.5 px-2.5 text-slate-500">{pr.department}</td>
                                     <td className="py-2.5 px-2.5">
                                       <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                        pr.status === 'Disetujui'
+                                        pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar'
                                           ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                          : pr.status === 'Sebagian Dibayar'
+                                          : pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian'
                                           ? 'bg-sky-100 text-sky-800 border-sky-200'
                                           : 'bg-amber-100 text-amber-800 border-amber-200'
                                       }`}>
@@ -996,7 +1002,7 @@ export default function Dashboard({
                                     </td>
                                     <td className="py-2.5 px-2.5 text-center">
                                       <div className="flex items-center justify-center gap-1.5">
-                                        {(pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') && (
+                                        {isApprovedUnpaidPR(pr.status) && (
                                           <button
                                             type="button"
                                             onClick={() => handleOpenPaymentModal([pr], group)}
@@ -1060,9 +1066,9 @@ export default function Dashboard({
                           <td className="py-2.5 px-3 text-slate-500">{pr.department}</td>
                           <td className="py-2.5 px-3">
                             <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                              pr.status === 'Disetujui'
+                              pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar'
                                 ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                : pr.status === 'Sebagian Dibayar'
+                                : pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian'
                                 ? 'bg-sky-100 text-sky-800 border-sky-200'
                                 : 'bg-amber-100 text-amber-800 border-amber-200'
                             }`}>
@@ -1083,7 +1089,7 @@ export default function Dashboard({
                           </td>
                           <td className="py-2.5 px-3 text-center">
                             <div className="flex items-center justify-center gap-1.5">
-                              {(pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') && (
+                              {isApprovedUnpaidPR(pr.status) && (
                                 <button
                                   type="button"
                                   onClick={() => {

@@ -799,7 +799,7 @@ export default function AssetModule({
                   <span className="text-[10px] text-slate-400">Status Disetujui / Lunas</span>
                 </div>
                 <div className="divide-y divide-slate-100 max-h-48 overflow-y-auto">
-                  {purchaseRequests.filter(p => p.status === 'Disetujui' || p.status === 'Lunas').slice(0, 3).map(pr => (
+                  {purchaseRequests.filter(p => p.status === 'Disetujui' || p.status === 'Disetujui - Belum Dibayar' || p.status === 'Lunas').slice(0, 3).map(pr => (
                     <div key={pr.id} className="py-2 flex items-center justify-between text-xs">
                       <div>
                         <div className="font-semibold text-slate-800">{pr.title}</div>

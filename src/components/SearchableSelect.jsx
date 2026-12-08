@@ -255,9 +255,10 @@ export default function SearchableSelect({
         } ${className}`}
       >
         <div className="flex-1 min-w-0 pr-1 truncate">
-          {renderSelected ? (
-            renderSelected(selectedOption)
-          ) : selectedOption ? (
+          {selectedOption ? (
+            renderSelected ? (
+              renderSelected(selectedOption)
+            ) : (
             <div className="flex items-center gap-1.5 truncate">
               {selectedOption.code && (
                 <span className="font-mono font-bold text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 flex-shrink-0">
@@ -273,6 +274,7 @@ export default function SearchableSelect({
                 </span>
               )}
             </div>
+            )
           ) : (
             <span className="text-slate-400 font-normal truncate">{placeholder}</span>
           )}
