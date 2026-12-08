@@ -66,3 +66,4 @@ test('Sales Invoice Status: menghitung Draft, Belum Dibayar, Dibayar Sebagian, L
   assert.equal(multi[0].amount, 900000);
   assert.equal(multi[1].amount, 250000);
 });
+

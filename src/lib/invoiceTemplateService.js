@@ -229,3 +229,4 @@ export function buildInvoiceSnapshot({ invoice, customer, settings }) {
     bank: selectedBank ? { ...selectedBank } : null
   };
 }
+
