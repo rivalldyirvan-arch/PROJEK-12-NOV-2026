@@ -160,6 +160,7 @@
   background-color: transparent !important;
 }
 
+[data-erp-table-sticky="false"] .erp-main table thead,
 [data-erp-table-sticky="false"] .erp-main table thead th {
   position: static !important;
 }
@@ -210,26 +211,25 @@
   overflow-y: auto;
 }
 
-.erp-main table thead th {
+.erp-main table thead {
   position: sticky;
+  top: 0;
   z-index: 10;
+}
+
+.erp-main table thead th {
   box-shadow: inset 0 -1px 0 #e2e8f0;
 }
 
-.erp-main table thead th:not([class*="top-"]) {
-  top: 0;
-}
-
-.erp-main table thead:not([class*="bg-"]) th {
+.erp-main table thead:not([class*="bg-"]):not(:has([class*="bg-"])) th {
   background-color: #f8fafc;
 }
 
-.erp-main table thead[class*="bg-slate-50"] th {
-  background-color: #f8fafc;
-}
-
-.erp-main table thead[class*="bg-slate-100"] th {
-  background-color: #f1f5f9;
+.erp-main table thead[class*="bg-slate-800"] th,
+.erp-main table thead[class*="bg-slate-900"] th,
+.erp-main table thead tr[class*="bg-slate-800"] th,
+.erp-main table thead tr[class*="bg-slate-900"] th {
+  box-shadow: none;
 }
 
 /* Custom scrollbar */
