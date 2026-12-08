@@ -4066,13 +4066,26 @@ const INITIAL_TOUR_BOOKINGS = [
   }
 ];
 
+function mergeRemoteAndLocal(remoteRows = [], localRows = [], altKey = null) {
+  if (!Array.isArray(localRows) || localRows.length === 0) return remoteRows;
+  const remoteIds = new Set(remoteRows.map(r => r.id));
+  const remoteAltKeys = altKey ? new Set(remoteRows.map(r => r[altKey]).filter(Boolean)) : null;
+  const localOnly = localRows.filter(l => {
+    if (remoteIds.has(l.id)) return false;
+    if (remoteAltKeys && l[altKey] && remoteAltKeys.has(l[altKey])) return false;
+    return true;
+  });
+  return [...remoteRows, ...localOnly];
+}
+
 export async function fetchTours() {
   const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.TOURS, []);
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tours').select('*').order('departure_date', { ascending: false });
       if (!error && data && data.length > 0) {
-        return data.map(t => ({
+        const mapped = data.map(t => ({
           id: t.id,
           tourCode: t.tour_code,
           name: t.name,
@@ -4084,8 +4097,11 @@ export async function fetchTours() {
           quota: Number(t.quota || 0),
           minGo: Number(t.min_go || 0),
           tourLeader: t.tour_leader || '',
-          status: t.status || 'Draft'
+          status: t.status || 'Draft',
+          closedBy: t.closed_by || '',
+          closedAt: t.closed_at || null
         }));
+        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
       }
     } catch (err) {
       console.warn('Error fetching tours from Supabase:', err);
@@ -4144,11 +4160,13 @@ export async function deleteTour(id) {
 
 export async function fetchTourItineraries() {
   const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.TOUR_ITINERARIES, []);
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_itineraries').select('*');
       if (!error && data && data.length > 0) {
-        return data.map(r => ({ id: r.id, tourCode: r.tour_code, days: r.days || [] }));
+        const mapped = data.map(r => ({ id: r.id, tourCode: r.tour_code, days: r.days || [] }));
+        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
       }
     } catch (err) {
       console.warn('Error fetching tour_itineraries:', err);
@@ -4185,11 +4203,12 @@ export async function saveTourItinerary(itinerary) {
 
 export async function fetchTourBudgets() {
   const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.TOUR_BUDGETS, []);
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_budgets').select('*');
       if (!error && data && data.length > 0) {
-        return data.map(r => ({
+        const mapped = data.map(r => ({
           id: r.id,
           tourCode: r.tour_code,
           status: r.status || 'Draft',
@@ -4199,6 +4218,7 @@ export async function fetchTourBudgets() {
           approvedAt: r.approved_at || null,
           lines: r.lines || []
         }));
+        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
       }
     } catch (err) {
       console.warn('Error fetching tour_budgets:', err);
@@ -4245,7 +4265,7 @@ export async function fetchTourBookings() {
     try {
       const { data, error } = await supabase.from('tour_bookings').select('*').order('booking_date', { ascending: false });
       if (!error && data && data.length > 0) {
-        return data.map(b => {
+        const mapped = data.map(b => {
           const localMatch = Array.isArray(localCache) ? localCache.find(lb => lb.id === b.id) : null;
           const wf = (b.workflow_data && typeof b.workflow_data === 'object' && Object.keys(b.workflow_data).length > 0)
             ? b.workflow_data
@@ -4266,6 +4286,7 @@ export async function fetchTourBookings() {
             salesInvoiceId: b.sales_invoice_id || wf.salesInvoiceId || null
           };
         });
+        return mergeRemoteAndLocal(mapped, localCache, 'bookingNumber');
       }
     } catch (err) {
       console.warn('Error fetching tour_bookings:', err);
