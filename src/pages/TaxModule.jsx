@@ -29,7 +29,17 @@ const MONTH_NAMES = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
 
-export default function TaxModule({ taxRecords = [], vendorList = [], onRefresh, showToast }) {
+export default function TaxModule({
+  taxRecords = [],
+  vendorList = [],
+  purchaseRequests = [],
+  salesInvoices = [],
+  operationalExpenses = [],
+  onRefresh,
+  showToast
+}) {
+  const [activeTaxTab, setActiveTaxTab] = useState('pph'); // 'pph' | 'ppn'
+  const [ppnFilterType, setPpnFilterType] = useState('Semua');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTaxType, setSelectedTaxType] = useState('Semua');
   const [selectedMonth, setSelectedMonth] = useState(11); // default Nov
@@ -210,6 +220,109 @@ export default function TaxModule({ taxRecords = [], vendorList = [], onRefresh,
     document.body.removeChild(link);
   };
 
+  // Rekapitulasi PPN Masukan & PPN Keluaran per Masa Pajak
+  const matchesPeriod = (dateStr) => {
+    if (!dateStr || dateStr.length < 7) return false;
+    const y = Number(dateStr.slice(0, 4));
+    const m = Number(dateStr.slice(5, 7));
+    if (y !== selectedYear) return false;
+    return selectedMonth === 0 || m === selectedMonth;
+  };
+
+  const ppnTransactions = React.useMemo(() => {
+    const rows = [];
+
+    // 1. PPN Keluaran dari Penjualan (Sales Invoices)
+    salesInvoices
+      .filter(s => s.status !== 'Draft' && s.status !== 'Void/Cancelled' && Number(s.ppnAmount || 0) > 0 && matchesPeriod(s.invoiceDate))
+      .forEach(s => {
+        rows.push({
+          id: `ppn-out-${s.id}`,
+          date: s.invoiceDate,
+          refNo: s.invoiceNumber,
+          partner: s.customerName,
+          description: s.title || 'Faktur Penjualan',
+          kind: 'PPN Keluaran',
+          isCreditable: false,
+          dpp: Number(s.dpp || 0),
+          rate: Number(s.ppnRate || 11),
+          ppnAmount: Number(s.ppnAmount || 0),
+          source: 'Penjualan & Piutang'
+        });
+      });
+
+    // 2. PPN Masukan dari Pengajuan & Pembelian (Purchase Requests)
+    purchaseRequests
+      .filter(pr => ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status) && Number(pr.ppnAmount || 0) > 0 && matchesPeriod(pr.requestDate))
+      .forEach(pr => {
+        const creditable = pr.isPpnCreditable !== false;
+        rows.push({
+          id: `ppn-in-pr-${pr.id}`,
+          date: pr.requestDate,
+          refNo: pr.requestNumber,
+          partner: pr.vendorName || '-',
+          description: pr.title || 'Pembelian / Pengadaan',
+          kind: creditable ? 'PPN Masukan (Dikreditkan)' : 'PPN Masukan (Tidak Dikreditkan)',
+          isCreditable: creditable,
+          dpp: Number(pr.dpp || pr.subtotal || 0),
+          rate: Number(pr.ppnRate || 11),
+          ppnAmount: Number(pr.ppnAmount || 0),
+          source: 'Pengajuan & Pembelian'
+        });
+      });
+
+    // 3. PPN Masukan dari Biaya Operasional
+    operationalExpenses
+      .filter(ex => ex.status !== 'Draft' && Number(ex.ppnAmount || 0) > 0 && matchesPeriod(ex.expenseDate))
+      .forEach(ex => {
+        const creditable = ex.isPpnCreditable !== false;
+        rows.push({
+          id: `ppn-in-exp-${ex.id}`,
+          date: ex.expenseDate,
+          refNo: ex.expenseNumber,
+          partner: ex.payeeName || '-',
+          description: ex.description || ex.category,
+          kind: creditable ? 'PPN Masukan (Dikreditkan)' : 'PPN Masukan (Tidak Dikreditkan)',
+          isCreditable: creditable,
+          dpp: Number(ex.dppAmount || 0),
+          rate: Number(ex.dppAmount) > 0 ? Number(((Number(ex.ppnAmount) / Number(ex.dppAmount)) * 100).toFixed(1)) : 11,
+          ppnAmount: Number(ex.ppnAmount || 0),
+          source: 'Biaya Operasional'
+        });
+      });
+
+    return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [salesInvoices, purchaseRequests, operationalExpenses, selectedMonth, selectedYear]);
+
+  const filteredPpnRows = ppnTransactions.filter(r => {
+    if (ppnFilterType === 'Keluaran' && r.kind !== 'PPN Keluaran') return false;
+    if (ppnFilterType === 'Masukan Dikreditkan' && r.kind !== 'PPN Masukan (Dikreditkan)') return false;
+    if (ppnFilterType === 'Masukan Tidak Dikreditkan' && r.kind !== 'PPN Masukan (Tidak Dikreditkan)') return false;
+    if (!searchTerm.trim()) return true;
+    const q = searchTerm.toLowerCase();
+    return `${r.refNo} ${r.partner} ${r.description} ${r.kind}`.toLowerCase().includes(q);
+  });
+
+  const totalPpnKeluaran = ppnTransactions.filter(r => r.kind === 'PPN Keluaran').reduce((s, r) => s + r.ppnAmount, 0);
+  const totalPpnMasukanCreditable = ppnTransactions.filter(r => r.kind === 'PPN Masukan (Dikreditkan)').reduce((s, r) => s + r.ppnAmount, 0);
+  const totalPpnMasukanNonCreditable = ppnTransactions.filter(r => r.kind === 'PPN Masukan (Tidak Dikreditkan)').reduce((s, r) => s + r.ppnAmount, 0);
+  const netPpnPayable = totalPpnKeluaran - totalPpnMasukanCreditable;
+
+  const handleExportPpnCSV = () => {
+    const headers = ['Tanggal,No Referensi,Lawan Transaksi,Keterangan,Jenis PPN,Sumber,DPP,Tarif %,Nilai PPN'];
+    const rows = filteredPpnRows.map(r =>
+      `"${r.date}","${r.refNo}","${r.partner}","${r.description}","${r.kind}","${r.source}","${r.dpp}","${r.rate}","${r.ppnAmount}"`
+    );
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    link.setAttribute('download', `Rekap_SPT_Masa_PPN_${selectedYear}_${selectedMonth}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -219,30 +332,180 @@ export default function TaxModule({ taxRecords = [], vendorList = [], onRefresh,
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
               <ReceiptText className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">4. Modul Pajak PPh (PPh 21, 22, 23, 25, 4(2))</h2>
-              <p className="text-xs text-slate-500">Rekapitulasi SPT Unifikasi, monitoring ID Billing & NTPN, serta cetak bukti pemotongan resmi</p>
+              <div>
+              <h2 className="text-lg font-bold text-slate-800">Rekap Pajak PPh &amp; PPN</h2>
+              <p className="text-xs text-slate-500">Rekapitulasi SPT Masa PPh Unifikasi, Rekonsiliasi PPN Masukan vs Keluaran, ID Billing, NTPN &amp; Bupot</p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            onClick={handleExportCSV}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Ekspor Rekap SPT (CSV)
-          </button>
-          <button
-            onClick={handleOpenAdd}
-            className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            Catat Pajak Baru
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex bg-slate-100 p-1 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setActiveTaxTab('pph')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTaxTab === 'pph' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Rekap PPh
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTaxTab('ppn')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTaxTab === 'ppn' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Rekap PPN ({ppnTransactions.length})
+            </button>
+          </div>
+          {activeTaxTab === 'pph' ? (
+            <>
+              <button
+                onClick={handleExportCSV}
+                className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Ekspor CSV PPh
+              </button>
+              <button
+                onClick={handleOpenAdd}
+                className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                Catat Pajak Baru
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={handleExportPpnCSV}
+              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Ekspor CSV PPN
+            </button>
+          )}
         </div>
       </div>
+
+      {activeTaxTab === 'ppn' ? (
+        <div className="space-y-4">
+          {/* 4 Kartu Ringkasan PPN */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Keluaran (Penjualan)</span>
+              <div className="text-lg font-bold text-slate-900 mt-1 font-mono">{formatRupiah(totalPpnKeluaran)}</div>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Masukan Dikreditkan</span>
+              <div className="text-lg font-bold text-blue-700 mt-1 font-mono">{formatRupiah(totalPpnMasukanCreditable)}</div>
+            </div>
+            <div className="bg-white p-4 rounded-xl border border-slate-200">
+              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Tidak Dikreditkan (Beban)</span>
+              <div className="text-lg font-bold text-slate-600 mt-1 font-mono">{formatRupiah(totalPpnMasukanNonCreditable)}</div>
+            </div>
+            <div className={`p-4 rounded-xl border ${netPpnPayable > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
+              <span className="text-[11px] font-semibold uppercase text-slate-600">
+                {netPpnPayable > 0 ? 'Kurang Bayar PPN (Setor)' : netPpnPayable < 0 ? 'Lebih Bayar PPN (Kompensasi)' : 'Status PPN Nihil'}
+              </span>
+              <div className={`text-lg font-extrabold mt-1 font-mono ${netPpnPayable > 0 ? 'text-amber-800' : 'text-emerald-800'}`}>
+                {formatRupiah(Math.abs(netPpnPayable))}
+              </div>
+            </div>
+          </div>
+
+          {/* Filter Masa & Jenis PPN */}
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-1.5">
+              {['Semua', 'Keluaran', 'Masukan Dikreditkan', 'Masukan Tidak Dikreditkan'].map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setPpnFilterType(t)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                    ppnFilterType === t ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Cari no. ref, vendor/pelanggan..."
+                className="px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg"
+              />
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+              >
+                {MONTH_NAMES.map((m, idx) => <option key={m} value={idx}>{m}</option>)}
+              </select>
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+              >
+                <option value={2025}>2025</option>
+                <option value={2026}>2026</option>
+                <option value={2027}>2027</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Tabel Rekap PPN */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                    <th className="py-3 px-4">Tanggal</th>
+                    <th className="py-3 px-4">No. Referensi</th>
+                    <th className="py-3 px-4">Lawan Transaksi</th>
+                    <th className="py-3 px-4">Keterangan</th>
+                    <th className="py-3 px-4">Jenis PPN</th>
+                    <th className="py-3 px-4 text-right">DPP</th>
+                    <th className="py-3 px-4 text-right">Tarif</th>
+                    <th className="py-3 px-4 text-right">Nilai PPN</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredPpnRows.length === 0 ? (
+                    <tr><td colSpan={8} className="py-10 text-center text-slate-400">Belum ada transaksi PPN pada masa pajak ini.</td></tr>
+                  ) : (
+                    filteredPpnRows.map(r => (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 whitespace-nowrap">{formatDateIndo(r.date)}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-slate-900">{r.refNo}</td>
+                        <td className="py-3 px-4 font-semibold text-slate-800">{r.partner}</td>
+                        <td className="py-3 px-4 text-slate-600 max-w-[220px] truncate">{r.description}</td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            r.kind === 'PPN Keluaran' ? 'bg-amber-100 text-amber-800'
+                            : r.kind === 'PPN Masukan (Dikreditkan)' ? 'bg-blue-100 text-blue-800'
+                            : 'bg-slate-200 text-slate-700'
+                          }`}>
+                            {r.kind}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">{formatRupiah(r.dpp)}</td>
+                        <td className="py-3 px-4 text-right font-mono">{r.rate}%</td>
+                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">{formatRupiah(r.ppnAmount)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
 
       {/* Top 3 Metric Badges */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -505,6 +768,8 @@ export default function TaxModule({ taxRecords = [], vendorList = [], onRefresh,
           </table>
         </div>
       </div>
+      </>
+      )}
 
       {/* Modal Add / Edit Tax Record */}
       {isModalOpen && (

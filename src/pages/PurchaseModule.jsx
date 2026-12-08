@@ -232,6 +232,7 @@ export default function PurchaseModule({
     dpp: 0,
     ppnRate: 0,
     ppnAmount: 0,
+    isPpnCreditable: true,
     hasPph: false, // Default: false (tidak dipotong PPh)
     pphType: 'Non-PPh',
     pphRate: 0,
@@ -328,6 +329,7 @@ export default function PurchaseModule({
       dpp: 0,
       ppnRate: 0,
       ppnAmount: 0,
+      isPpnCreditable: true,
       hasPph: false,
       pphType: 'Non-PPh',
       pphRate: 0,
@@ -2290,11 +2292,24 @@ export default function PurchaseModule({
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
-                            <span>Debit PPN Masukan:</span>
+                            <span>Debit {formData.isPpnCreditable !== false ? 'PPN Masukan' : 'PPN Tidak Dikreditkan (Beban)'}:</span>
                             <span className={`font-mono font-semibold text-right ${ppnCoa.code ? 'text-blue-700' : 'text-amber-700'}`}>
                               {ppnCoa.code ? `${ppnCoa.code} - ${ppnCoa.name}` : 'Belum dikonfigurasi (Pengaturan Pajak & COA)'}
                             </span>
                           </div>
+                          {hasPpn && (
+                            <label className="flex items-center gap-2 pt-1 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={formData.isPpnCreditable !== false}
+                                onChange={(e) => setFormData({ ...formData, isPpnCreditable: e.target.checked })}
+                                className="rounded border-slate-300 text-emerald-600"
+                              />
+                              <span>
+                                Kreditkan PPN Masukan ini (jika dimatikan, PPN otomatis dicatat ke Beban / HPP &amp; tidak dikreditkan di SPT PPN)
+                              </span>
+                            </label>
+                          )}
                           <div className="flex justify-between gap-2">
                             <span>Kredit Hutang Usaha:</span>
                             <span className="font-mono font-semibold text-rose-700 text-right">

@@ -449,6 +449,9 @@ function MainAppContent() {
                 <TaxModule 
                   taxRecords={taxRecords}
                   vendorList={vendorList}
+                  purchaseRequests={purchaseRequests}
+                  salesInvoices={salesInvoices}
+                  operationalExpenses={operationalExpenses}
                   onRefresh={loadData}
                   showToast={showToast}
                 />
