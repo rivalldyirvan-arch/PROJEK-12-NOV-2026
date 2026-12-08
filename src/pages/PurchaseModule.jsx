@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo, TAX_TYPES, calculateTax } from '../lib/taxRules';
 import { savePurchaseRequest, deletePurchaseRequest, saveVendor, saveProduct, executePurchasePayment, cancelPurchasePayment, getVendorDeposit, saveJournalEntry, voidOrReverseSourceJournals } from '../lib/databaseService';
+import { resolvePurchaseTaxAccounts } from '../lib/taxConfigService';
 import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
 import SearchableSelect from '../components/SearchableSelect';
@@ -108,6 +109,7 @@ export default function PurchaseModule({
   coaList = [],
   tourList = [],
   taxSettings = null,
+  journalEntries = [],
   onRefresh,
   showToast
 }) {
@@ -256,14 +258,44 @@ export default function PurchaseModule({
     return matchesStatus && matchesSearch;
   });
 
+  // Deteksi ketidaksinkronan antara status PR aktif vs Jurnal Umum (mis. jurnal sudah Reversed/Void)
+  const journalDesyncMap = useMemo(() => {
+    const map = {};
+    const activeStatuses = new Set(['Disetujui', 'Sebagian Dibayar', 'Lunas']);
+    for (const pr of purchaseRequests) {
+      if (!activeStatuses.has(pr.status)) continue;
+      const relatedApprovalJournals = journalEntries.filter(j => {
+        const refNo = String(j.referenceNo || '');
+        if (refNo.startsWith('PAY-') || refNo.startsWith('REV-') || j.reversedFromId) return false;
+        if (j.referenceId) return j.referenceId === pr.id;
+        return refNo === pr.requestNumber;
+      });
+      if (relatedApprovalJournals.length === 0) continue;
+      const hasPosted = relatedApprovalJournals.some(j => j.status === 'Posted');
+      if (!hasPosted) {
+        const cancelled = relatedApprovalJournals.find(j => j.status === 'Reversed' || j.status === 'Void');
+        if (cancelled) {
+          map[pr.id] = {
+            journalStatus: cancelled.status,
+            entryNumber: cancelled.entryNumber
+          };
+        }
+      }
+    }
+    return map;
+  }, [purchaseRequests, journalEntries]);
+
   const generateNextPRNumber = (dateVal) => {
     const cleanDate = (dateVal || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 6);
-    const existingSet = new Set(purchaseRequests.map(r => String(r.requestNumber || '').trim().toUpperCase()));
-    const nums = purchaseRequests
-      .map(r => {
-        const m = String(r.requestNumber || '').match(new RegExp(`^PR-${cleanDate}-(\\d+)$`, 'i'));
-        return m ? parseInt(m[1], 10) : 0;
-      });
+    const allUsedRefs = [
+      ...purchaseRequests.map(r => String(r.requestNumber || '').trim().toUpperCase()),
+      ...journalEntries.map(j => String(j.referenceNo || '').trim().toUpperCase())
+    ];
+    const existingSet = new Set(allUsedRefs);
+    const nums = allUsedRefs.map(ref => {
+      const m = ref.match(new RegExp(`^PR-${cleanDate}-(\\d+)$`, 'i'));
+      return m ? parseInt(m[1], 10) : 0;
+    });
     let seq = Math.max(0, ...nums) + 1;
     let candidate = `PR-${cleanDate}-${String(seq).padStart(3, '0')}`;
     while (existingSet.has(candidate.toUpperCase())) {
@@ -1048,6 +1080,10 @@ export default function PurchaseModule({
 
   const postApprovalJournal = async (prObj, postedBy) => {
     try {
+      if (Number(prObj.ppnAmount || 0) > 0 && !resolvePpnMasukanCoa(prObj).code) {
+        showToast?.('Mapping COA PPN Masukan belum diatur di Pengaturan → Pengaturan Pajak & COA. Jurnal belum diposting agar tidak menggunakan akun yang salah.', 'error');
+        return;
+      }
       const approvalEntries = buildApprovalJournalEntries(prObj);
       const totalDebit = approvalEntries.filter(e => e.type === 'Debit').reduce((s, e) => s + e.amount, 0);
       const totalCredit = approvalEntries.filter(e => e.type === 'Kredit').reduce((s, e) => s + e.amount, 0);
@@ -1080,104 +1116,142 @@ export default function PurchaseModule({
 
   // Status Action (Approve, Reject, Pay)
   const handleUpdateStatus = async (pr, newStatus) => {
+    if (pr.status === 'Ditolak') {
+      showToast?.(`Pengajuan ${pr.requestNumber} sudah berstatus Ditolak dan statusnya tidak dapat diubah lagi. Silakan duplikasi menjadi nomor pengajuan baru.`, 'error');
+      return;
+    }
     const approvalDate = newStatus === 'Disetujui' ? new Date().toISOString() : pr.approvalDate;
     const approvedBy = newStatus === 'Disetujui' ? (currentUser?.fullName || 'Irfan Hakim (Direktur Keuangan)') : pr.approvedBy;
+    const totalPayable = Number(pr.totalPayable || pr.grandTotal || 0);
     const updated = {
       ...pr,
       status: newStatus,
       approvalDate,
-      approvedBy
+      approvedBy,
+      ...(newStatus === 'Ditolak' ? { paidAmount: 0, remainingPayable: totalPayable } : {})
     };
     await savePurchaseRequest(updated);
 
     // Ketentuan: Diakui sebagai hutang dan masuk ke pembukuan/jurnal ke akun masing-masing ketika statusnya sudah Disetujui
     if (newStatus === 'Disetujui') {
       await postApprovalJournal(updated, approvedBy);
-    } else if (['Disetujui', 'Sebagian Dibayar'].includes(pr.status) && ['Ditolak', 'Draft'].includes(newStatus)) {
-      // Jika pengajuan yang sudah Approved dibatalkan/ditolak, otomatis void/reverse jurnal terkait
+    } else if (['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status) && ['Ditolak', 'Draft'].includes(newStatus)) {
+      // Jika pengajuan yang sudah Approved/Lunas ditolak atau dikembalikan ke Draft, otomatis reversal/void jurnal terkait
       await voidOrReverseSourceJournals({
         sourceId: pr.id,
         referenceNo: pr.requestNumber,
         reason: `Status pengajuan ${pr.requestNumber} diubah dari ${pr.status} menjadi ${newStatus}`,
-        currentUser
+        currentUser,
+        forceReversal: newStatus === 'Ditolak'
       });
     }
 
-    showToast?.(`Pengajuan ${pr.requestNumber} status diubah ke ${newStatus}`, 'success');
+    showToast?.(
+      newStatus === 'Ditolak' && ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status)
+        ? `Pengajuan ${pr.requestNumber} diubah menjadi Ditolak & jurnal terkait otomatis di-reversal.`
+        : `Pengajuan ${pr.requestNumber} status diubah ke ${newStatus}`,
+      'success'
+    );
     onRefresh();
   };
 
   const handleDelete = async (pr) => {
+    if (pr.status === 'Ditolak') {
+      showToast?.(`Pengajuan ${pr.requestNumber} sudah berstatus Ditolak (tersimpan sebagai arsip audit trail).`, 'info');
+      return;
+    }
     const isLunas = pr.status === 'Lunas';
     const hasJournal = ['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(pr.status);
     const confirmMsg = hasJournal
-      ? `⚠️ Pengajuan ${pr.requestNumber} berstatus ${pr.status}.\n\nMenghapus pengajuan ini akan otomatis menghapus Jurnal Umum, Buku Besar, dan catatan pajak terkait.\n\nLanjutkan hapus?`
-      : `Hapus pengajuan pembelian ${pr.requestNumber}?`;
+      ? `Pengajuan ${pr.requestNumber} berstatus ${pr.status}.\n\nTindakan "Hapus Pengajuan" TIDAK akan menghilangkan data, melainkan:\n1. Mengubah status pengajuan menjadi "Ditolak".\n2. Membuat Jurnal Pembalik (Reversal) otomatis yang menetralkan COA, Buku Besar, Neraca Saldo, Neraca, Laba Rugi, dan Arus Kas.\n\nLanjutkan?`
+      : `Ubah status pengajuan ${pr.requestNumber} menjadi "Ditolak"?\n\n(Data pengajuan tetap tersimpan sebagai arsip dan tidak dihapus permanen.)`;
     if (window.confirm(confirmMsg)) {
-      await deletePurchaseRequest(pr.id, { reverseJournal: isLunas, pr, currentUser });
-      showToast?.(`Pengajuan ${pr.requestNumber} berhasil dihapus${hasJournal ? ' beserta jurnal & data terkait secara otomatis' : ''}`, 'success');
+      await deletePurchaseRequest(pr.id, {
+        reverseJournal: isLunas,
+        pr,
+        reason: `Hapus Pengajuan (Status Ditolak) oleh ${currentUser?.fullName || 'Pengguna'}`,
+        currentUser
+      });
+      showToast?.(
+        `Pengajuan ${pr.requestNumber} diubah menjadi status Ditolak (data tetap tersimpan)${hasJournal ? ' & jurnal terkait otomatis di-reversal.' : '.'}`,
+        'success'
+      );
       await onRefresh();
     }
   };
 
-  // Duplicate: copy PR with a new unique request number
+  // Duplicate: copy PR with a new unique request number & status Menunggu Persetujuan
   const handleDuplicate = async (pr) => {
-    const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '').slice(0, 6);
-    // Generate next available number
-    const existingNums = purchaseRequests
-      .map(r => r.requestNumber)
-      .filter(n => n && n.startsWith(`PR-${dateStr}`))
-      .map(n => {
-        const parts = n.split('-');
-        return parseInt(parts[parts.length - 1]) || 0;
-      });
-    const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : purchaseRequests.length + 1;
-    const newNumber = `PR-${dateStr}-${String(nextNum).padStart(3, '0')}`;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const newNumber = generateNextPRNumber(todayStr);
+    const totalPayable = Number(pr.totalPayable || pr.grandTotal || 0);
 
     const duplicated = {
       ...pr,
       id: `pr-${Date.now()}`,
       requestNumber: newNumber,
-      requestDate: new Date().toISOString().slice(0, 10),
-      status: 'Draft',
+      requestDate: todayStr,
+      status: 'Menunggu Persetujuan',
       paidAmount: 0,
-      remainingPayable: pr.totalPayable || pr.netPayable || 0,
-      outstandingAmount: pr.totalPayable || pr.netPayable || 0,
+      remainingPayable: totalPayable,
+      outstandingAmount: totalPayable,
+      approvalDate: null,
       approvedBy: '',
       paymentHistory: []
     };
     await savePurchaseRequest(duplicated);
-    showToast?.(`Pengajuan berhasil diduplikat menjadi ${newNumber}`, 'success');
+    showToast?.(`Pengajuan berhasil diduplikasi menjadi ${newNumber} (Status: Menunggu Persetujuan)`, 'success');
     onRefresh();
     setOpenActionMenu(null);
   };
 
-  const resolvePpnMasukanCoa = () => {
-    const configuredCode = taxSettings?.ppnMasukanAccountCode;
-    if (configuredCode) {
-      return coaList.find(c => c.code === configuredCode) || { code: configuredCode, name: 'PPN Masukan' };
+  const resolvePurchaseTax = (prObj = formData) => {
+    const hasPpn = Number(prObj?.ppnAmount || 0) > 0 || Number(prObj?.ppnRate || 0) > 0;
+    const pphType = prObj?.hasPph && prObj?.pphType && prObj.pphType !== 'Non-PPh'
+      ? prObj.pphType
+      : (prObj?.pphType && prObj.pphType !== 'Non-PPh' && Number(prObj?.pphAmount || 0) > 0 ? prObj.pphType : 'Non-PPh');
+    return resolvePurchaseTaxAccounts({
+      taxSettings,
+      coaList,
+      ppnRate: hasPpn ? (Number(prObj?.ppnRate) || 11) : 0,
+      isPpnCreditable: prObj?.isPpnCreditable !== false,
+      pphType,
+      transactionDate: prObj?.requestDate || ''
+    });
+  };
+
+  const resolvePpnMasukanCoa = (prObj = formData) => {
+    // Jika transaksi historis sudah memiliki snapshot konfigurasi pajak, gunakan snapshot historisnya
+    if (prObj?.taxConfigSnapshot?.ppnAccountCode) {
+      return {
+        code: prObj.taxConfigSnapshot.ppnAccountCode,
+        name: prObj.taxConfigSnapshot.ppnAccountName || 'PPN Masukan'
+      };
     }
-    return (
-      coaList.find(c => c.code === '1153') ||
-      coaList.find(c => c.code === '1601') ||
-      coaList.find(c => c.name?.toLowerCase().includes('ppn masukan')) ||
-      coaList.find(c => c.code === '1-1007') ||
-      { code: '1-1007', name: 'Biaya Dibayar Dimuka' }
-    );
+    const resolved = resolvePurchaseTax({ ...prObj, ppnRate: Number(prObj?.ppnRate) || 11, ppnAmount: Number(prObj?.ppnAmount) || 1 });
+    return resolved.ppnAccount || { code: '', name: 'Belum dikonfigurasi di Pengaturan Pajak & COA' };
+  };
+
+  const resolveApCoa = (prObj = formData) => {
+    if (prObj?.taxConfigSnapshot?.apAccountCode) {
+      return {
+        code: prObj.taxConfigSnapshot.apAccountCode,
+        name: prObj.taxConfigSnapshot.apAccountName || 'Hutang Usaha (Vendor)'
+      };
+    }
+    const resolved = resolvePurchaseTax(prObj);
+    return resolved.apAccount || coaList.find(c => c.code === '2-1001') || { code: '2-1001', name: 'Hutang Usaha (Vendor)' };
   };
 
   const resolvePphCoa = (pphType) => {
-    const map = {
-      'PPh 21': taxSettings?.pph21AccountCode,
-      'PPh 22': taxSettings?.pph22AccountCode,
-      'PPh 23': taxSettings?.pph23AccountCode,
-      'PPh 25': taxSettings?.pph25AccountCode,
-      'PPh 4(2)': taxSettings?.pph42AccountCode
-    };
-    const configuredCode = map[pphType];
-    if (configuredCode) {
-      const found = coaList.find(c => c.code === configuredCode);
-      return { coaCode: configuredCode, coaName: found?.name || `Hutang Pajak - ${pphType}` };
+    const resolved = resolvePurchaseTaxAccounts({
+      taxSettings,
+      coaList,
+      ppnRate: 0,
+      pphType
+    });
+    if (resolved.pphAccount) {
+      return { coaCode: resolved.pphAccount.code, coaName: resolved.pphAccount.name };
     }
     return PPH_COA_MAP[pphType] || { coaCode: '2-1011', coaName: `Hutang Pajak - ${pphType}` };
   };
@@ -1235,25 +1309,23 @@ export default function PurchaseModule({
       });
     }
 
-    // 2. Debit: PPN Masukan sesuai Pengaturan Pajak
+    // 2. Debit: PPN Masukan sesuai Pengaturan Pajak & COA (tanpa hardcode 1-1007)
     if (ppnAmount > 0) {
-      const ppnCoa = resolvePpnMasukanCoa();
-
-      entries.push({
-        no: entries.length + 1,
-        type: 'Debit',
-        coaCode: ppnCoa.code,
-        coaName: ppnCoa.name,
-        description: `PPN Masukan (${pr.ppnRate || 11}%) atas ${pr.title}`,
-        amount: ppnAmount
-      });
+      const ppnCoa = resolvePpnMasukanCoa(pr);
+      if (ppnCoa.code) {
+        entries.push({
+          no: entries.length + 1,
+          type: 'Debit',
+          coaCode: ppnCoa.code,
+          coaName: ppnCoa.name,
+          description: `PPN Masukan (${pr.ppnRate || 11}%) atas ${pr.title}`,
+          amount: ppnAmount
+        });
+      }
     }
 
-    // 3. Kredit: Hutang Usaha (COA 2-1001) dicatat bruto (DPP + PPN) sebelum pemotongan PPh
-    const apCoa = coaList.find(c => c.code === '2-1001' || c.code === '2101') || {
-      code: '2-1001',
-      name: 'Hutang Usaha (Vendor)'
-    };
+    // 3. Kredit: Hutang Usaha dari Mapping Pajak Pembelian
+    const apCoa = resolveApCoa(pr);
     entries.push({
       no: entries.length + 1,
       type: 'Kredit',
@@ -1345,8 +1417,12 @@ export default function PurchaseModule({
       ? generateNextPRNumber(formData.requestDate)
       : formData.requestNumber;
 
+    // Pengajuan berstatus Ditolak tidak boleh diubah statusnya lagi
+    const enforcedStatus = editingPR?.status === 'Ditolak' ? 'Ditolak' : formData.status;
+
     const payload = {
       ...formData,
+      status: enforcedStatus,
       requestNumber: finalRequestNumber,
       id: editingPR ? editingPR.id : `pr-${Date.now()}`,
       coaDebitAccount: firstItemCoa,
@@ -1548,9 +1624,22 @@ export default function PurchaseModule({
 
                       {/* Kolom Status */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${statusColors[pr.status] || 'bg-slate-100 text-slate-700'}`}>
-                          {pr.status}
-                        </span>
+                        <div className="flex flex-col items-center gap-1">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${statusColors[pr.status] || 'bg-slate-100 text-slate-700'}`}>
+                            {pr.status}
+                          </span>
+                          {journalDesyncMap[pr.id] && (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateStatus(pr, 'Ditolak')}
+                              title={`Jurnal ${journalDesyncMap[pr.id].entryNumber} sudah berstatus ${journalDesyncMap[pr.id].journalStatus}. Klik untuk menyinkronkan status pengajuan menjadi Ditolak.`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 transition"
+                            >
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                              Jurnal {journalDesyncMap[pr.id].journalStatus} • Sinkronkan
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* Kolom 10: Aksi & Workflow */}
@@ -1619,19 +1708,26 @@ export default function PurchaseModule({
                                     <Copy className="w-3.5 h-3.5" />
                                     Duplikat Pengajuan
                                   </button>
-                                  {pr.status !== 'Lunas' && (
+                                  {pr.status !== 'Lunas' && pr.status !== 'Ditolak' && (
                                     <button
                                       onClick={() => { handleDelete(pr); setOpenActionMenu(null); }}
+                                      title="Mengubah status pengajuan menjadi Ditolak (data tidak dihapus) & otomatis reversal jurnal terkait"
                                       className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-50 transition text-left border-t border-slate-100"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
-                                      Hapus Pengajuan
+                                      Hapus Pengajuan (Tolak)
                                     </button>
+                                  )}
+                                  {pr.status === 'Ditolak' && (
+                                    <div className="px-3 py-2 text-[10px] text-slate-400 italic border-t border-slate-100 flex items-center gap-1">
+                                      <Lock className="w-3 h-3" />
+                                      Status: Ditolak (Arsip)
+                                    </div>
                                   )}
                                   {pr.status === 'Lunas' && (
                                     <div className="px-3 py-2 text-[10px] text-slate-400 italic border-t border-slate-100 flex items-center gap-1">
                                       <Lock className="w-3 h-3" />
-                                      Hapus tersedia di tampilan Review
+                                      Batal/Tolak tersedia di Review
                                     </div>
                                   )}
                                 </div>
@@ -1680,6 +1776,17 @@ export default function PurchaseModule({
                           )}
                           {(pr.status === 'Disetujui' || pr.status === 'Sebagian Dibayar') && !hasPermission('pay_purchase') && (
                             <span className="text-[10px] text-emerald-600 font-semibold">Disetujui</span>
+                          )}
+                          {pr.status === 'Ditolak' && (
+                            <button
+                              type="button"
+                              onClick={() => handleDuplicate(pr)}
+                              title="Pengajuan Ditolak terkunci. Klik untuk menduplikasi menjadi nomor pengajuan baru berstatus Menunggu Persetujuan."
+                              className="px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-md transition flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Duplikat → Pengajuan Baru</span>
+                            </button>
                           )}
                           {pr.status === 'Lunas' && hasPermission('pay_purchase') && (
                             <button
@@ -1868,9 +1975,14 @@ export default function PurchaseModule({
                     Status Pengajuan
                   </label>
                   <select
-                    value={formData.status}
+                    value={editingPR?.status === 'Ditolak' ? 'Ditolak' : formData.status}
+                    disabled={editingPR?.status === 'Ditolak'}
                     onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
+                    className={`w-full px-3 py-2 text-xs border rounded-lg font-bold ${
+                      editingPR?.status === 'Ditolak'
+                        ? 'bg-slate-100 border-slate-200 text-rose-700 cursor-not-allowed'
+                        : 'bg-slate-50 border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500'
+                    }`}
                   >
                     <option value="Draft">Draft</option>
                     <option value="Menunggu Persetujuan">Menunggu Persetujuan</option>
@@ -1878,6 +1990,11 @@ export default function PurchaseModule({
                     <option value="Lunas">Lunas</option>
                     <option value="Ditolak">Ditolak</option>
                   </select>
+                  {editingPR?.status === 'Ditolak' && (
+                    <p className="mt-1 text-[10px] text-rose-600 font-medium">
+                      Status Ditolak terkunci. Gunakan <b>Duplikat Pengajuan</b> untuk membuat nomor baru berstatus Menunggu Persetujuan.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -2151,33 +2268,61 @@ export default function PurchaseModule({
                     )}
                   </div>
 
-                  {/* Automatic COA Accounts Info (Derived from Product & Tax) */}
-                  <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]">
-                    <div className="font-bold text-slate-700 flex items-center gap-1.5">
-                      <Info className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Koneksi Akun COA Otomatis (Jurnal Akrual Hutang)</span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-1 text-slate-600">
-                      <div className="flex justify-between gap-2">
-                        <span>Debit Produk/Jasa (DPP):</span>
-                        <span className="font-mono font-semibold text-emerald-700 text-right">
-                          {Array.from(new Set((formData.items || []).map(it => it.coaId || '6105'))).join(', ')} (dari Produk)
-                        </span>
+                  {/* Automatic COA Accounts Info (Derived from Master Produk & Pengaturan Pajak & COA) */}
+                  {(() => {
+                    const resolvedTax = resolvePurchaseTax(formData);
+                    const ppnCoa = resolvePpnMasukanCoa(formData);
+                    const apCoa = resolveApCoa(formData);
+                    const hasPpn = Number(formData.ppnAmount || 0) > 0;
+                    const hasPph = Boolean(formData.hasPph && Number(formData.pphAmount || 0) > 0 && formData.pphType !== 'Non-PPh');
+                    const pphCoa = hasPph ? resolvePphCoa(formData.pphType) : null;
+                    return (
+                      <div className="bg-white/90 border border-slate-200 rounded-lg p-3 space-y-1.5 text-[11px]">
+                        <div className="font-bold text-slate-700 flex items-center gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Koneksi Akun COA Otomatis (Pengaturan Pajak & COA)</span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-1 text-slate-600">
+                          <div className="flex justify-between gap-2">
+                            <span>Debit Produk/Jasa (DPP):</span>
+                            <span className="font-mono font-semibold text-emerald-700 text-right">
+                              {Array.from(new Set((formData.items || []).map(it => it.coaId || '6-1006'))).join(', ')} (dari Master Produk)
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span>Debit PPN Masukan:</span>
+                            <span className={`font-mono font-semibold text-right ${ppnCoa.code ? 'text-blue-700' : 'text-amber-700'}`}>
+                              {ppnCoa.code ? `${ppnCoa.code} - ${ppnCoa.name}` : 'Belum dikonfigurasi (Pengaturan Pajak & COA)'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span>Kredit Hutang Usaha:</span>
+                            <span className="font-mono font-semibold text-rose-700 text-right">
+                              {apCoa.code} - {apCoa.name}
+                            </span>
+                          </div>
+                          {hasPph && pphCoa && (
+                            <div className="flex justify-between gap-2">
+                              <span>Kredit Hutang {formData.pphType} (saat bayar):</span>
+                              <span className="font-mono font-semibold text-purple-700 text-right">
+                                {pphCoa.coaCode} - {pphCoa.coaName}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        {hasPpn && !resolvedTax.isValid && (
+                          <div className="mt-1.5 p-2 rounded bg-amber-50 border border-amber-300 text-amber-900 text-[10px] font-semibold">
+                            ⚠️ {resolvedTax.errors[0]}
+                          </div>
+                        )}
+                        {hasPpn && resolvedTax.warnings.length > 0 && (
+                          <div className="mt-1.5 p-2 rounded bg-amber-50 border border-amber-200 text-amber-800 text-[10px]">
+                            ℹ️ {resolvedTax.warnings[0]}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex justify-between gap-2">
-                        <span>Debit Pajak PPN Masukan:</span>
-                        <span className="font-mono font-semibold text-blue-700 text-right">
-                          {resolvePpnMasukanCoa().code} - {resolvePpnMasukanCoa().name}
-                        </span>
-                      </div>
-                      <div className="flex justify-between gap-2">
-                        <span>Kredit Hutang Usaha:</span>
-                        <span className="font-mono font-semibold text-rose-700 text-right">
-                          2-1001 - Hutang Usaha (Vendor) (Otomatis)
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Calculation Summary Box */}

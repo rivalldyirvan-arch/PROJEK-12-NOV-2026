@@ -1,6 +1,11 @@
 import { getSupabase } from './supabase.js';
 import { INITIAL_USERS, INITIAL_ROLES } from './initialUsers.js';
 import { INITIAL_COA, INITIAL_PRODUCTS } from './initialData.js';
+import {
+  normalizeTaxConfig,
+  validateTaxConfiguration,
+  resolveSalesTaxAccounts
+} from './taxConfigService.js';
 import { INITIAL_ASSET_CATEGORIES, calculateCommercialDepreciationSchedule, calculateTaxDepreciationSchedule } from './assetCalculator.js';
 import {
   DEFAULT_COA_MAPPINGS,
@@ -47,35 +52,51 @@ const STORAGE_KEYS = {
   TAX_SETTINGS: 'app_tax_settings_data'
 };
 
-export const DEFAULT_TAX_SETTINGS = {
-  ppnMasukanAccountCode: '1-1007',
-  ppnKeluaranAccountCode: '2-1006',
-  pph21AccountCode: '2-1010',
-  pph22AccountCode: '2-1006',
-  pph23AccountCode: '2-1011',
-  pph25AccountCode: '2-1006',
-  pph42AccountCode: '2-1006'
-};
+export const DEFAULT_TAX_SETTINGS = normalizeTaxConfig({});
 
-export async function fetchTaxSettings() {
+export async function fetchTaxSettings(coaList = []) {
   const saved = getLocal(STORAGE_KEYS.TAX_SETTINGS, null);
   if (saved && typeof saved === 'object') {
-    return { ...DEFAULT_TAX_SETTINGS, ...saved };
+    return normalizeTaxConfig(saved, coaList);
   }
   const mappings = await fetchCoaMappings();
   const ppnIn = mappings.find(m => m.mappingKey === 'default_ppn_masukan')?.accountCode;
   const ppnOut = mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode;
   const pph23 = mappings.find(m => m.mappingKey === 'default_pph23_payable')?.accountCode;
-  return {
-    ...DEFAULT_TAX_SETTINGS,
-    ppnMasukanAccountCode: ppnIn || DEFAULT_TAX_SETTINGS.ppnMasukanAccountCode,
-    ppnKeluaranAccountCode: ppnOut || DEFAULT_TAX_SETTINGS.ppnKeluaranAccountCode,
-    pph23AccountCode: pph23 || DEFAULT_TAX_SETTINGS.pph23AccountCode
-  };
+  return normalizeTaxConfig({
+    ppnMasukanAccountCode: ppnIn && ppnIn !== '1-1007' ? ppnIn : '',
+    ppnKeluaranAccountCode: ppnOut || '2-1006',
+    pph23AccountCode: pph23 || '2-1011'
+  }, coaList);
 }
 
-export async function saveTaxSettings(settings, currentUser = null) {
-  const merged = { ...DEFAULT_TAX_SETTINGS, ...settings, updatedAt: new Date().toISOString() };
+export async function saveTaxSettings(settings, currentUser = null, coaList = []) {
+  const prev = getLocal(STORAGE_KEYS.TAX_SETTINGS, null);
+  const normalized = normalizeTaxConfig(settings, coaList);
+
+  if (Array.isArray(coaList) && coaList.length > 0) {
+    const check = validateTaxConfiguration(normalized, coaList);
+    if (!check.isValid) {
+      throw new Error(check.errors.join(' '));
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  const actor = currentUser?.fullName || 'Admin';
+  const prevHistory = Array.isArray(prev?.changeHistory) ? prev.changeHistory : (normalized.changeHistory || []);
+  const historyEntry = {
+    id: `txh-${Date.now()}`,
+    timestamp: nowIso,
+    actor,
+    summary: `PPN Masukan: ${normalized.ppnMasukanAccountCode || '-'}, PPN Keluaran: ${normalized.ppnKeluaranAccountCode || '-'}, AP: ${normalized.purchaseMapping?.apAccountCode || '-'}, AR: ${normalized.salesMapping?.arAccountCode || '-'}`
+  };
+
+  const merged = {
+    ...normalized,
+    updatedAt: nowIso,
+    updatedBy: actor,
+    changeHistory: [historyEntry, ...prevHistory].slice(0, 50)
+  };
   setLocal(STORAGE_KEYS.TAX_SETTINGS, merged);
 
   // Sinkronkan juga ke coa_default_mappings agar konsisten di Supabase & modul akuntansi
@@ -95,6 +116,18 @@ export async function saveTaxSettings(settings, currentUser = null) {
   } catch (err) {
     console.warn('Sinkronisasi taxSettings ke coa_default_mappings gagal:', err);
   }
+
+  await recordAuditLog({
+    userId: currentUser?.id || null,
+    userName: actor,
+    action: 'UPDATE_TAX_SETTINGS',
+    entityType: 'tax_settings',
+    entityId: 'global-tax-config',
+    referenceNo: 'TAX-CFG',
+    beforeData: prev ? { ppnMasukan: prev.ppnMasukanAccountCode, ppnKeluaran: prev.ppnKeluaranAccountCode } : null,
+    afterData: { ppnMasukan: merged.ppnMasukanAccountCode, ppnKeluaran: merged.ppnKeluaranAccountCode },
+    reason: historyEntry.summary
+  });
 
   return merged;
 }
@@ -528,45 +561,72 @@ export async function savePurchaseRequest(pr) {
 }
 
 export async function deletePurchaseRequest(id, options = {}) {
-  const { reverseJournal = false, pr: passedPR = null } = options;
+  const {
+    reverseJournal = false,
+    pr: passedPR = null,
+    reason = '',
+    currentUser = null
+  } = options;
   const supabase = getSupabase();
 
-  // ---- Ambil data PR sebelum dihapus (dari argumen, localStorage, atau Supabase) ----
-  let prToDelete = passedPR;
-  if (!prToDelete) {
+  // ---- Ambil data PR sebelum diubah menjadi Ditolak (dari argumen, localStorage, atau Supabase) ----
+  let prToCancel = passedPR;
+  if (!prToCancel) {
     try {
       const allPR = getLocal(STORAGE_KEYS.PURCHASES, []);
-      prToDelete = allPR.find(p => p.id === id) || null;
+      prToCancel = allPR.find(p => p.id === id) || null;
     } catch (e) {
-      console.warn('Tidak bisa baca data PR lokal sebelum hapus:', e);
+      console.warn('Tidak bisa baca data PR lokal sebelum pembatalan:', e);
     }
   }
-  if (!prToDelete && supabase) {
+  if (!prToCancel && supabase) {
     try {
       const { data } = await supabase.from('purchase_requests').select('*').eq('id', id).maybeSingle();
       if (data) {
-        prToDelete = {
+        prToCancel = {
           id: data.id,
           requestNumber: data.request_number,
-          status: data.status,
-          coaCreditAccount: data.coa_credit_account,
+          requestDate: data.request_date,
+          dueDate: data.due_date,
+          requesterName: data.requester_name,
+          department: data.department,
+          vendorId: data.vendor_id,
+          vendorName: data.vendor_name,
+          title: data.title,
+          description: data.description || '',
+          subtotal: Number(data.subtotal || 0),
+          discount: Number(data.discount || 0),
           dpp: Number(data.dpp || 0),
-          ppnAmount: Number(data.ppn_amount || 0)
+          ppnRate: Number(data.ppn_rate || 0),
+          ppnAmount: Number(data.ppn_amount || 0),
+          pphType: data.pph_type || 'Non-PPh',
+          pphRate: Number(data.pph_rate || 0),
+          pphAmount: Number(data.pph_amount || 0),
+          totalPayable: Number(data.total_payable || 0),
+          grandTotal: Number(data.grand_total || 0),
+          status: data.status,
+          coaDebitAccount: data.coa_debit_account,
+          coaCreditAccount: data.coa_credit_account,
+          items: data.items || [],
+          paidAmount: Number(data.paid_amount || 0),
+          paymentHistory: data.payment_history || []
         };
       }
     } catch (e) {
-      console.warn('Tidak bisa baca data PR Supabase sebelum hapus:', e);
+      console.warn('Tidak bisa baca data PR Supabase sebelum pembatalan:', e);
     }
   }
 
-  const reqNo = prToDelete?.requestNumber || '';
+  const reqNo = prToCancel?.requestNumber || '';
+  const prevStatus = prToCancel?.status || 'Unknown';
+  const cancelReason = reason || `Pengajuan pembelian ${reqNo || id} dibatalkan (Hapus Pengajuan -> Status Ditolak)`;
 
   // ---- Jika PR Lunas: Reversal saldo Kas/Bank jika ada paymentHistory ----
-  if (reverseJournal && prToDelete) {
+  if (reverseJournal && prToCancel) {
     try {
       const coaAll = await fetchCOA();
-      const lastPayment = Array.isArray(prToDelete.paymentHistory) && prToDelete.paymentHistory.length > 0
-        ? prToDelete.paymentHistory.find(h => Number(h.allocatedAmount) > 0)
+      const lastPayment = Array.isArray(prToCancel.paymentHistory) && prToCancel.paymentHistory.length > 0
+        ? prToCancel.paymentHistory.find(h => Number(h.allocatedAmount) > 0)
         : null;
       if (lastPayment && lastPayment.accountCode) {
         const cashBankAcc = coaAll.find(a => a.code === lastPayment.accountCode);
@@ -578,20 +638,20 @@ export async function deletePurchaseRequest(id, options = {}) {
         }
       }
     } catch (err) {
-      console.warn('Gagal reversal saldo Kas/Bank saat hapus PR Lunas:', err);
+      console.warn('Gagal reversal saldo Kas/Bank saat pembatalan PR Lunas:', err);
     }
   }
 
-  // ---- OTOMATIS BATALKAN (VOID / REVERSAL) SELURUH JURNAL UMUM TERKAIT ----
-  // Menjaga audit trail (status Void di periode terbuka, atau Reversal jika periode sudah dikunci/closed)
-  await voidOrReverseSourceJournals({
+  // ---- OTOMATIS REVERSAL SELURUH JURNAL UMUM TERKAIT (Audit Trail Utuh, Netral ke Semua Laporan) ----
+  const journalResult = await voidOrReverseSourceJournals({
     sourceId: id,
     referenceNo: reqNo,
-    reason: `Pengajuan pembelian ${reqNo || id} dihapus oleh pengguna`,
-    currentUser: options.currentUser || null
+    reason: cancelReason,
+    currentUser,
+    forceReversal: true
   });
 
-  // ---- OTOMATIS HAPUS TAX RECORD TERKAIT ----
+  // ---- OTOMATIS HAPUS TAX RECORD TERKAIT (PPh batal diakui jika PR ditolak) ----
   if (reqNo) {
     try {
       const taxList = await fetchTaxRecords();
@@ -600,29 +660,67 @@ export async function deletePurchaseRequest(id, options = {}) {
         await deleteTaxRecord(taxItem.id);
       }
     } catch (err) {
-      console.warn('Gagal hapus tax record saat hapus PR:', err);
+      console.warn('Gagal hapus tax record saat pembatalan PR:', err);
     }
   }
 
-  // ---- Hapus PR dari Supabase ----
+  // ---- TIDAK ADA PENGHILANGAN DATA: Ubah status PR menjadi 'Ditolak' di Supabase & localStorage ----
+  const totalPayable = Number(prToCancel?.totalPayable || prToCancel?.grandTotal || 0);
+  const nowIso = new Date().toISOString();
+  const rejectedPR = prToCancel
+    ? {
+        ...prToCancel,
+        status: 'Ditolak',
+        paidAmount: 0,
+        remainingPayable: totalPayable,
+        updatedAt: nowIso
+      }
+    : { id, status: 'Ditolak', paidAmount: 0, remainingPayable: 0, updatedAt: nowIso };
+
   if (supabase) {
     try {
-      await supabase.from('purchase_requests').delete().eq('id', id);
+      await supabase
+        .from('purchase_requests')
+        .update({
+          status: 'Ditolak',
+          paid_amount: 0,
+          remaining_payable: totalPayable,
+          updated_at: nowIso
+        })
+        .eq('id', id);
     } catch (err) {
-      console.error('Supabase delete purchase error:', err);
+      console.error('Supabase update purchase status to Ditolak error:', err);
     }
   }
 
-  // ---- Hapus PR & metadata pembayaran dari localStorage ----
   const localList = getLocal(STORAGE_KEYS.PURCHASES, []);
-  setLocal(STORAGE_KEYS.PURCHASES, localList.filter(p => p.id !== id));
+  const existsLocal = localList.some(p => p.id === id);
+  const updatedLocal = existsLocal
+    ? localList.map(p => (p.id === id ? rejectedPR : p))
+    : [rejectedPR, ...localList];
+  setLocal(STORAGE_KEYS.PURCHASES, updatedLocal);
 
   const paymentMeta = getLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, {});
-  delete paymentMeta[id];
-  if (reqNo) delete paymentMeta[reqNo];
+  paymentMeta[id] = {
+    ...(paymentMeta[id] || {}),
+    paidAmount: 0,
+    remainingPayable: totalPayable
+  };
   setLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, paymentMeta);
 
-  return true;
+  await recordAuditLog({
+    userId: currentUser?.id || null,
+    userName: currentUser?.fullName || 'Sistem',
+    action: 'REJECT_PURCHASE_REQUEST',
+    entityType: 'purchase_requests',
+    entityId: id,
+    referenceNo: reqNo || id,
+    beforeData: { status: prevStatus },
+    afterData: { status: 'Ditolak', reversedJournals: journalResult.affectedCount },
+    reason: cancelReason
+  });
+
+  return rejectedPR;
 }
 
 // Auto sync tax record when PR has PPh (Hutang PPh diakui saat status Lunas berdasarkan tanggal pembayaran)
@@ -1851,9 +1949,25 @@ export async function saveJournalEntry(entry, options = {}) {
   return newEntry;
 }
 
-export async function reverseJournalEntry(originalEntry, reason = '', currentUser = null) {
+export async function reverseJournalEntry(originalEntry, reason = '', currentUser = null, options = {}) {
+  const { skipSourceSync = false } = options;
   if (!originalEntry || originalEntry.status !== 'Posted') {
     throw new Error('Hanya jurnal berstatus Posted yang dapat dibuatkan Jurnal Pembalik.');
+  }
+  const isAlreadyReversalEntry =
+    originalEntry.journalType === 'Jurnal Pembalik' ||
+    Boolean(originalEntry.reversedFromId) ||
+    String(originalEntry.entryNumber || '').startsWith('REV-') ||
+    String(originalEntry.referenceNo || '').startsWith('REV-');
+  if (isAlreadyReversalEntry) {
+    throw new Error('Jurnal Pembalik tidak dapat dibuatkan Jurnal Pembalik lagi (mencegah double reversal).');
+  }
+  const existingJournals = await fetchJournalEntries();
+  const duplicateRev = existingJournals.find(
+    j => j.reversedFromId === originalEntry.id || (originalEntry.entryNumber && j.referenceNo === `REV-${originalEntry.entryNumber}`)
+  );
+  if (duplicateRev) {
+    throw new Error(`Jurnal ${originalEntry.entryNumber} sudah pernah di-reversal (${duplicateRev.entryNumber}). Double reversal tidak diperbolehkan.`);
   }
   if (!reason.trim()) {
     throw new Error('Alasan pembalikan jurnal wajib diisi untuk keperluan Audit Trail.');
@@ -1908,7 +2022,108 @@ export async function reverseJournalEntry(originalEntry, reason = '', currentUse
     reason
   });
 
-  return reversalEntry;
+  // ---- SINKRONISASI 2 ARAH: JURNAL UMUM -> DOKUMEN SUMBER (PEMBELIAN) ----
+  let syncedPurchaseRequest = null;
+  if (!skipSourceSync && originalEntry.sourceModule === 'Pembelian') {
+    try {
+      const allPRs = await fetchPurchaseRequests();
+      const refNo = String(originalEntry.referenceNo || '');
+      const isPaymentJournal = refNo.startsWith('PAY-');
+      const normalizedRefNo = isPaymentJournal ? refNo.replace(/^PAY-/, '') : refNo;
+
+      // Prioritaskan kecocokan exact by ID agar tidak salah target jika nomor PR pernah dipakai ulang
+      const targetPR =
+        (originalEntry.referenceId ? allPRs.find(p => p.id === originalEntry.referenceId) : null) ||
+        (!originalEntry.referenceId && normalizedRefNo ? allPRs.find(p => p.requestNumber === normalizedRefNo) : null);
+
+      if (targetPR) {
+        const beforeStatus = targetPR.status;
+        const totalPayable = Number(targetPR.totalPayable || targetPR.grandTotal || 0);
+
+        if (isPaymentJournal) {
+          const reversedAmount = Number(originalEntry.totalDebit || 0);
+          const nextPaid = Math.max(0, Number(targetPR.paidAmount || 0) - reversedAmount);
+          const nextRemaining = Math.max(0, totalPayable - nextPaid);
+          const nextStatus = nextPaid > 0 ? 'Sebagian Dibayar' : 'Disetujui';
+
+          const updatedPR = {
+            ...targetPR,
+            paidAmount: nextPaid,
+            remainingPayable: nextRemaining,
+            status: nextStatus
+          };
+          await savePurchaseRequest(updatedPR);
+          if (supabase) {
+            try {
+              await supabase
+                .from('purchase_requests')
+                .update({
+                  status: nextStatus,
+                  paid_amount: nextPaid,
+                  remaining_payable: nextRemaining,
+                  updated_at: new Date().toISOString()
+                })
+                .eq('id', targetPR.id);
+            } catch (err) {
+              console.warn('Supabase sync PR payment reversal error:', err);
+            }
+          }
+          const paymentMeta = getLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, {});
+          paymentMeta[targetPR.id] = {
+            ...(paymentMeta[targetPR.id] || {}),
+            paidAmount: nextPaid,
+            remainingPayable: nextRemaining
+          };
+          setLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, paymentMeta);
+
+          syncedPurchaseRequest = { id: targetPR.id, requestNumber: targetPR.requestNumber, fromStatus: beforeStatus, toStatus: nextStatus };
+        } else if (['Disetujui', 'Sebagian Dibayar', 'Lunas'].includes(targetPR.status)) {
+          const nextStatus = 'Ditolak';
+          const updatedPR = {
+            ...targetPR,
+            status: nextStatus,
+            paidAmount: 0,
+            remainingPayable: totalPayable
+          };
+          await savePurchaseRequest(updatedPR);
+          if (supabase) {
+            try {
+              await supabase
+                .from('purchase_requests')
+                .update({
+                  status: nextStatus,
+                  paid_amount: 0,
+                  remaining_payable: totalPayable,
+                  updated_at: new Date().toISOString()
+                })
+                .eq('id', targetPR.id);
+            } catch (err) {
+              console.warn('Supabase sync PR approval reversal error:', err);
+            }
+          }
+          syncedPurchaseRequest = { id: targetPR.id, requestNumber: targetPR.requestNumber, fromStatus: beforeStatus, toStatus: nextStatus };
+        }
+
+        if (syncedPurchaseRequest) {
+          await recordAuditLog({
+            userId: currentUser?.id || null,
+            userName: currentUser?.fullName || 'Sistem',
+            action: 'SYNC_PR_FROM_JOURNAL_REVERSAL',
+            entityType: 'purchase_requests',
+            entityId: targetPR.id,
+            referenceNo: targetPR.requestNumber,
+            beforeData: { status: syncedPurchaseRequest.fromStatus },
+            afterData: { status: syncedPurchaseRequest.toStatus, reversalEntryNumber: reversalEntry.entryNumber },
+            reason: `Sinkronisasi otomatis dari Jurnal Pembalik ${reversalEntry.entryNumber}: ${reason}`
+          });
+        }
+      }
+    } catch (syncErr) {
+      console.warn('Gagal sinkronisasi balik status Pembelian dari reversal jurnal:', syncErr);
+    }
+  }
+
+  return syncedPurchaseRequest ? { ...reversalEntry, syncedPurchaseRequest } : reversalEntry;
 }
 
 /**
@@ -1921,7 +2136,8 @@ export async function voidOrReverseSourceJournals({
   sourceId,
   referenceNo = '',
   reason = 'Transaksi sumber dibatalkan / dihapus',
-  currentUser = null
+  currentUser = null,
+  forceReversal = false
 }) {
   const supabase = getSupabase();
   const allJournals = await fetchJournalEntries();
@@ -1946,9 +2162,9 @@ export async function voidOrReverseSourceJournals({
     const period = periods.find(p => p.periodCode === journal.periodCode);
     const isPeriodLocked = period && (period.status === 'Closed' || period.status === 'Locked');
 
-    if (isPeriodLocked) {
-      // Periode terkunci: buat jurnal pembalik (Reversal) di periode terbuka, jangan ubah periode tertutup
-      const rev = await reverseJournalEntry(journal, reason, currentUser);
+    if (forceReversal || isPeriodLocked) {
+      // Buat jurnal pembalik (Reversal) agar tidak ada data jurnal yang hilang dan saldo COA/Laporan otomatis netral
+      const rev = await reverseJournalEntry(journal, reason, currentUser, { skipSourceSync: true });
       actions.push({ journalId: journal.id, action: 'REVERSED', reversalId: rev.id });
     } else {
       // Periode terbuka: tandai Void + simpan audit trail
@@ -3255,8 +3471,15 @@ export async function fetchSalesInvoices() {
           paidAmount: Number(s.paid_amount || 0),
           remainingAmount: Number(s.remaining_amount || 0),
           status: s.status || 'Draft',
-          arAccountCode: s.ar_account_code || '1120',
-          salesAccountCode: s.sales_account_code || '4101',
+          arAccountCode: s.ar_account_code || '1-1003',
+          salesAccountCode: s.sales_account_code || '4-1001',
+          tourCode: s.tour_code || '',
+          bookingId: s.booking_id || null,
+          salesOrderId: s.sales_order_id || null,
+          deferRevenue: Boolean(s.defer_revenue),
+          deferredRevenueAmount: Number(s.deferred_revenue_amount || 0),
+          advanceAllocated: Number(s.advance_allocated || 0),
+          paymentTermType: s.payment_term_type || '',
           items: s.items || [],
           paymentHistory: s.payment_history || [],
           journalEntryId: s.journal_entry_id || null,
@@ -3295,23 +3518,46 @@ export async function saveSalesInvoice(inv, options = {}) {
   };
 
   if (postNow && !newInv.journalEntryId) {
-    const taxSettings = await fetchTaxSettings();
-    const arCode = newInv.arAccountCode || mappings.find(m => m.mappingKey === 'default_ar')?.accountCode || '1-1003';
+    const taxSettings = await fetchTaxSettings(coaList);
+    const withheldPphType = newInv.withheldPphType || 'Non-PPh';
+    const withheldPphAmount = Number(newInv.withheldPphAmount || 0);
+
+    const resolvedSalesTax = resolveSalesTaxAccounts({
+      taxSettings,
+      coaList,
+      ppnRate: ppnAmount > 0 ? (newInv.ppnRate || 11) : 0,
+      withheldPphType: withheldPphAmount > 0 ? withheldPphType : 'Non-PPh',
+      transactionDate: newInv.invoiceDate
+    });
+
+    const arCode = newInv.arAccountCode || resolvedSalesTax.arAccount?.code || mappings.find(m => m.mappingKey === 'default_ar')?.accountCode || '1-1003';
     const salesCode = newInv.salesAccountCode || mappings.find(m => m.mappingKey === 'default_sales')?.accountCode || '4-1001';
     const discCode = mappings.find(m => m.mappingKey === 'default_sales_discount')?.accountCode || '4-1100';
-    const ppnOutCode = taxSettings.ppnKeluaranAccountCode || mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
+    const ppnOutCode = resolvedSalesTax.ppnOutAccount?.code || taxSettings.ppnKeluaranAccountCode || mappings.find(m => m.mappingKey === 'default_ppn_keluaran')?.accountCode || '2-1006';
+    const pphPrepaidCode = resolvedSalesTax.pphPrepaidAccount?.code || '';
 
     const getName = (code, fb) => coaList.find(c => c.code === code)?.name || fb;
+    const netArDebit = Math.max(0, totalAmount - (pphPrepaidCode ? withheldPphAmount : 0));
 
     const lines = [
       {
         accountCode: arCode,
         accountName: getName(arCode, 'Piutang Usaha'),
         description: `Piutang atas ${newInv.invoiceNumber} (${newInv.customerName})`,
-        debit: totalAmount,
+        debit: netArDebit,
         credit: 0
       }
     ];
+
+    if (withheldPphAmount > 0 && pphPrepaidCode) {
+      lines.push({
+        accountCode: pphPrepaidCode,
+        accountName: getName(pphPrepaidCode, `${withheldPphType} Dibayar Dimuka`),
+        description: `${withheldPphType} Dibayar Dimuka dipotong pelanggan (${newInv.invoiceNumber})`,
+        debit: withheldPphAmount,
+        credit: 0
+      });
+    }
 
     if (discount > 0) {
       lines.push({
@@ -3357,12 +3603,16 @@ export async function saveSalesInvoice(inv, options = {}) {
 
     newInv.journalEntryId = journal.id;
     newInv.journalEntryNumber = journal.entryNumber;
+    newInv.taxConfigSnapshot = resolvedSalesTax.snapshot;
+    if (withheldPphAmount > 0 && pphPrepaidCode) {
+      newInv.remainingAmount = newInv.status === 'Lunas' ? 0 : Math.max(0, netArDebit - Number(newInv.paidAmount || 0));
+    }
   }
 
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('sales_invoices').upsert({
+      const basePayload = {
         id: newInv.id,
         invoice_number: newInv.invoiceNumber,
         invoice_date: newInv.invoiceDate,
@@ -3380,15 +3630,29 @@ export async function saveSalesInvoice(inv, options = {}) {
         paid_amount: newInv.paidAmount,
         remaining_amount: newInv.remainingAmount,
         status: newInv.status,
-        ar_account_code: newInv.arAccountCode || '1120',
-        sales_account_code: newInv.salesAccountCode || '4101',
+        ar_account_code: newInv.arAccountCode || '1-1003',
+        sales_account_code: newInv.salesAccountCode || '4-1001',
         items: newInv.items || [],
         payment_history: newInv.paymentHistory || [],
         journal_entry_id: newInv.journalEntryId || null,
         journal_entry_number: newInv.journalEntryNumber || null,
         created_by: newInv.createdBy,
         updated_at: new Date().toISOString()
-      });
+      };
+      const extendedPayload = {
+        ...basePayload,
+        tour_code: newInv.tourCode || null,
+        booking_id: newInv.bookingId || null,
+        sales_order_id: newInv.salesOrderId || null,
+        defer_revenue: Boolean(newInv.deferRevenue),
+        deferred_revenue_amount: Number(newInv.deferredRevenueAmount || 0),
+        advance_allocated: Number(newInv.advanceAllocated || 0),
+        payment_term_type: newInv.paymentTermType || null
+      };
+      const { error } = await supabase.from('sales_invoices').upsert(extendedPayload);
+      if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
+        await supabase.from('sales_invoices').upsert(basePayload);
+      }
     } catch (err) {
       console.warn('Supabase upsert sales_invoices error:', err);
     }
@@ -3976,21 +4240,32 @@ export async function saveTourBudget(budget) {
 
 export async function fetchTourBookings() {
   const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, []);
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_bookings').select('*').order('booking_date', { ascending: false });
       if (!error && data && data.length > 0) {
-        return data.map(b => ({
-          id: b.id,
-          bookingNumber: b.booking_number,
-          tourCode: b.tour_code,
-          customerName: b.customer_name,
-          seats: Number(b.seats || 1),
-          pricePerPax: Number(b.price_per_pax || 0),
-          totalAmount: Number(b.total_amount || 0),
-          bookingDate: b.booking_date,
-          status: b.status || 'Confirmed'
-        }));
+        return data.map(b => {
+          const localMatch = Array.isArray(localCache) ? localCache.find(lb => lb.id === b.id) : null;
+          const wf = (b.workflow_data && typeof b.workflow_data === 'object' && Object.keys(b.workflow_data).length > 0)
+            ? b.workflow_data
+            : (localMatch || {});
+          return {
+            ...wf,
+            id: b.id,
+            bookingNumber: b.booking_number,
+            tourCode: b.tour_code,
+            customerId: b.customer_id || wf.customerId || '',
+            customerName: b.customer_name,
+            seats: Number(b.seats || 1),
+            pricePerPax: Number(b.price_per_pax || 0),
+            totalAmount: Number(b.total_amount || 0),
+            bookingDate: b.booking_date,
+            status: b.status || 'Confirmed',
+            salesOrderId: b.sales_order_id || wf.salesOrderId || null,
+            salesInvoiceId: b.sales_invoice_id || wf.salesInvoiceId || null
+          };
+        });
       }
     } catch (err) {
       console.warn('Error fetching tour_bookings:', err);
@@ -4010,7 +4285,7 @@ export async function saveTourBooking(booking) {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('tour_bookings').upsert({
+      const basePayload = {
         id: newBooking.id,
         booking_number: newBooking.bookingNumber,
         tour_code: newBooking.tourCode,
@@ -4020,7 +4295,37 @@ export async function saveTourBooking(booking) {
         total_amount: Number(newBooking.totalAmount || 0),
         booking_date: newBooking.bookingDate,
         status: newBooking.status || 'Confirmed'
-      });
+      };
+      const extendedPayload = {
+        ...basePayload,
+        customer_id: newBooking.customerId || null,
+        sales_order_id: newBooking.salesOrderId || newBooking.salesOrder?.id || null,
+        sales_invoice_id: newBooking.salesInvoiceId || null,
+        workflow_data: {
+          pricing: newBooking.pricing || null,
+          discountStatus: newBooking.discountStatus || 'No Discount',
+          discountApproval: newBooking.discountApproval || null,
+          discountHistory: newBooking.discountHistory || [],
+          priceFinalized: Boolean(newBooking.priceFinalized),
+          proforma: newBooking.proforma || null,
+          proformaHistory: newBooking.proformaHistory || [],
+          salesOrder: newBooking.salesOrder || null,
+          salesInvoiceNumber: newBooking.salesInvoiceNumber || '',
+          payments: newBooking.payments || [],
+          advancePaidAmount: Number(newBooking.advancePaidAmount || 0),
+          totalPaidAmount: Number(newBooking.totalPaidAmount || 0),
+          paymentStatus: newBooking.paymentStatus || 'Unpaid',
+          completionStatus: newBooking.completionStatus || 'Not Started',
+          completionInfo: newBooking.completionInfo || null,
+          recognizedRevenueAmount: Number(newBooking.recognizedRevenueAmount || 0),
+          revenueJournals: newBooking.revenueJournals || [],
+          cancellationInfo: newBooking.cancellationInfo || null
+        }
+      };
+      const { error } = await supabase.from('tour_bookings').upsert(extendedPayload);
+      if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
+        await supabase.from('tour_bookings').upsert(basePayload);
+      }
     } catch (err) {
       console.warn('Supabase upsert tour_bookings error:', err);
     }

@@ -231,8 +231,8 @@ export default function Sidebar({
         },
         {
           id: 'tax-settings',
-          label: 'Pengaturan Pajak (COA)',
-          sub: 'Setup PPN Masukan & Hutang PPN',
+          label: 'Pengaturan Pajak & COA',
+          sub: 'PPN · PPh · Mapping Beli & Jual',
           icon: Settings
         },
         {

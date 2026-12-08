@@ -30,6 +30,23 @@ import {
 } from '../lib/tourCostingService';
 import SearchableSelect from '../components/SearchableSelect';
 import ProductQuickAddModal from '../components/ProductQuickAddModal';
+import TourBookingWorkflowPanel from '../components/TourBookingWorkflowPanel';
+import { useAuth } from '../lib/authContext';
+import {
+  computeTourClosingProfitability,
+  closeTourProject,
+  getTravelRoleCapabilities
+} from '../lib/travelWorkflowService';
+
+const formatThousandId = (val) => {
+  const num = Number(val) || 0;
+  return num.toLocaleString('id-ID');
+};
+
+const parseDigitsOnly = (raw) => {
+  const digits = String(raw ?? '').replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+};
 
 export default function TourModule({
   tours = [],
@@ -38,15 +55,20 @@ export default function TourModule({
   bookings = [],
   productList = [],
   vendorList = [],
+  customerList = [],
   coaList = [],
   purchaseRequests = [],
   salesInvoices = [],
   onRefresh,
+  onNavigateTab,
   showToast
 }) {
+  const { currentUser } = useAuth();
+  const travelCaps = useMemo(() => getTravelRoleCapabilities(currentUser), [currentUser]);
   const [selectedTourCode, setSelectedTourCode] = useState(tours[0]?.tourCode || '');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState('dashboard'); // dashboard | itinerary | budget | bookings
+  const [expandedBookingId, setExpandedBookingId] = useState(null);
   const [isTourModalOpen, setIsTourModalOpen] = useState(false);
   const [editingTour, setEditingTour] = useState(null);
 
@@ -263,6 +285,7 @@ export default function TourModule({
       vendorName: '',
       costingMethod: 'Per Pax',
       qty: activeBudget.paxCount || selectedTour?.quota || 25,
+      nights: 1,
       unitPrice: 0
     };
     setBudgetDraft({
@@ -275,10 +298,19 @@ export default function TourModule({
   const handleBudgetLineChange = (idx, field, val) => {
     const lines = [...(activeBudget.lines || [])];
     const updatedLine = { ...lines[idx], [field]: val };
-    if (field === 'costingMethod' && val === 'Per Pax') {
-      updatedLine.qty = activeBudget.paxCount || selectedTour?.quota || 25;
-    } else if (field === 'costingMethod' && (val === 'Fixed' || val === 'Per Group')) {
-      updatedLine.qty = 1;
+    if (field === 'costingMethod') {
+      if (val === 'Per Pax') {
+        updatedLine.qty = activeBudget.paxCount || selectedTour?.quota || 25;
+        updatedLine.nights = 1;
+      } else if (val === 'Fixed' || val === 'Per Group') {
+        updatedLine.qty = 1;
+        updatedLine.nights = 1;
+      } else if (val === 'Per Room') {
+        updatedLine.qty = Math.max(1, Number(updatedLine.qty) || 1);
+        updatedLine.nights = Math.max(1, Number(updatedLine.nights) || 1);
+      }
+    } else if (field === 'nights') {
+      updatedLine.nights = Math.max(1, Number(val) || 1);
     }
     lines[idx] = updatedLine;
     setBudgetDraft({ ...activeBudget, tourCode: selectedTour.tourCode, lines });
@@ -644,6 +676,82 @@ export default function TourModule({
                     </div>
                   </div>
                 </div>
+
+                {/* MODULE 8: TOUR CLOSING & ACTUAL PROFITABILITY */}
+                {(() => {
+                  const closing = computeTourClosingProfitability({
+                    tour: selectedTour,
+                    budget: activeBudget,
+                    bookings,
+                    purchaseRequests
+                  });
+                  return (
+                    <div className="md:col-span-2 p-4 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-extrabold text-indigo-900 uppercase">
+                            Tour Closing & Profitabilitas Aktual (PSAK 72)
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Pendapatan Diakui (Revenue Recognition) vs HPP Aktual ({closing.validPurchaseCount} PR Disetujui/Lunas)
+                          </div>
+                        </div>
+                        {closing.isClosed ? (
+                          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-800 text-white">
+                            ✓ Tour Closed
+                          </span>
+                        ) : travelCaps.canCloseTour && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!window.confirm(`Tutup (Close) project tour ${selectedTour.tourCode}? Pastikan seluruh pendapatan sudah diakui dan biaya aktual sudah tercatat.`)) return;
+                              try {
+                                await closeTourProject({ tour: selectedTour, bookings, currentUser });
+                                showToast?.(`Tour ${selectedTour.tourCode} berhasil di-Close!`, 'success');
+                                if (onRefresh) await onRefresh();
+                              } catch (err) {
+                                showToast?.(err?.message || 'Gagal melakukan Tour Closing', 'error');
+                              }
+                            }}
+                            className="px-3 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer"
+                          >
+                            Close Tour Project
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Pendapatan Diakui</div>
+                          <div className="font-mono font-extrabold text-blue-700">{formatRupiah(closing.recognizedRevenue)}</div>
+                          <div className="text-[10px] text-slate-400">Final Sales: {formatRupiah(closing.finalSalesTotal)}</div>
+                        </div>
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                          <div className="text-[10px] text-slate-500">HPP Aktual vs Budget</div>
+                          <div className="font-mono font-extrabold text-rose-700">{formatRupiah(closing.actualHpp)}</div>
+                          <div className="text-[10px] text-slate-400">
+                            Selisih: {closing.costVariance > 0 ? '+' : ''}{formatRupiah(closing.costVariance)}
+                          </div>
+                        </div>
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Actual Gross Profit</div>
+                          <div className={`font-mono font-extrabold ${closing.actualGrossProfit >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {formatRupiah(closing.actualGrossProfit)}
+                          </div>
+                          <div className="text-[10px] text-emerald-700 font-semibold">
+                            GP Margin: {closing.actualGrossProfitMargin}%
+                          </div>
+                        </div>
+                        <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                          <div className="text-[10px] text-slate-500">Total Diskon & Margin</div>
+                          <div className="font-mono font-bold text-amber-700">{formatRupiah(closing.totalDiscount)}</div>
+                          <div className="text-[10px] text-slate-500">
+                            Margin: {closing.marginBeforeDiscount}% → {closing.marginAfterDiscount}%
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -766,7 +874,7 @@ export default function TourModule({
                       {formatRupiah(budgetCalc.sellingPricePerPax)}
                     </div>
                     <div className="text-[10px] text-emerald-700 font-semibold">
-                      Profit/Pax: {formatRupiah(budgetCalc.profitPerPax)}
+                      Profit/Pax: {formatRupiah(budgetCalc.profitPerPax)} • Total Profit: {formatRupiah(budgetCalc.projectedProfit)}
                     </div>
                   </div>
                 </div>
@@ -794,46 +902,37 @@ export default function TourModule({
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase">
-                        <th className="py-2.5 px-3">Produk / Jasa (Master)</th>
-                        <th className="py-2.5 px-3">Kategori & COA</th>
-                        <th className="py-2.5 px-3">Vendor</th>
-                        <th className="py-2.5 px-3">Metode Costing</th>
-                        <th className="py-2.5 px-3 w-20 text-center">Qty</th>
+                        <th className="py-2.5 px-3 min-w-[210px]">Produk / Jasa (Master)</th>
+                        <th className="py-2.5 px-3 min-w-[150px]">Vendor</th>
+                        <th className="py-2.5 px-3 min-w-[115px]">Metode Costing</th>
+                        <th className="py-2.5 px-2.5 w-24 text-center">Qty</th>
+                        <th className="py-2.5 px-2.5 w-20 text-center">Malam</th>
                         <th className="py-2.5 px-3 w-32 text-right">Harga Satuan</th>
-                        <th className="py-2.5 px-3 text-right">Total</th>
+                        <th className="py-2.5 px-3 text-right">Subtotal</th>
                         <th className="py-2.5 px-3 text-right">Modal/Pax</th>
-                        <th className="py-2.5 px-2"></th>
+                        <th className="py-2.5 px-2 w-9"></th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {budgetCalc.computedLines.map((line, idx) => {
-                        const debitCoaObj = coaList.find(c => c.code === (line.coaCode || '5-1009'));
-                        const linkedProd = mergedProducts.find(p => p.id === line.productId);
-                        const creditCoaObj = linkedProd?.isSold && linkedProd?.salesAccountCode
-                          ? coaList.find(c => c.code === linkedProd.salesAccountCode)
-                          : null;
+                        const isRoom = line.costingMethod === 'Per Room';
 
                         return (
-                        <tr key={line.id || idx}>
-                          <td className="py-2 px-3 min-w-[230px]">
+                        <tr key={line.id || idx} className="hover:bg-slate-50/60 transition">
+                          <td className="py-2 px-3 min-w-[210px]">
                             <SearchableSelect
                               value={line.productId || ''}
                               onChange={(val) => handleBudgetProductSelect(idx, val)}
                               options={mergedProducts
                                 .filter(p => p.isActive !== false)
-                                .map(p => {
-                                  const dCoa = coaList.find(c => c.code === p.purchaseAccountCode);
-                                  const cCoa = p.isSold && p.salesAccountCode ? coaList.find(c => c.code === p.salesAccountCode) : null;
-                                  return {
-                                    value: p.id,
-                                    label: p.name,
-                                    code: p.code,
-                                    subtitle: `${p.category || 'Umum'} • COA Debit: ${p.purchaseAccountCode || '-'}${dCoa ? ` (${dCoa.name})` : ''}${cCoa ? ` • Kredit: ${cCoa.code} (${cCoa.name})` : ''} • ${formatRupiah(p.purchasePrice)}`,
-                                    extraSearch: `${p.purchaseAccountCode || ''} ${dCoa?.name || ''} ${p.category || ''}`
-                                  };
-                                })}
+                                .map(p => ({
+                                  value: p.id,
+                                  label: p.name,
+                                  code: p.code,
+                                  subtitle: ''
+                                }))}
                               placeholder={line.productName || 'Pilih Produk/Jasa...'}
-                              searchPlaceholder="Cari kode, nama produk, atau COA..."
+                              searchPlaceholder="Cari kode atau nama produk..."
                               size="sm"
                               actionPosition="bottom"
                               actionOption={{
@@ -842,22 +941,7 @@ export default function TourModule({
                               }}
                             />
                           </td>
-                          <td className="py-2 px-3 text-[11px] text-slate-600 min-w-[200px]">
-                            <div className="font-semibold text-slate-700">{line.category || '-'}</div>
-                            <div
-                              className="text-emerald-700 font-medium"
-                              title={`COA Debit: ${line.coaCode || '5-1009'} - ${debitCoaObj?.name || 'Beban HPP'}`}
-                            >
-                              <span className="font-mono font-bold">{line.coaCode || '5-1009'}</span>
-                              {debitCoaObj ? ` — ${debitCoaObj.name}` : ''}
-                            </div>
-                            {creditCoaObj && (
-                              <div className="text-[10px] text-blue-700" title={`COA Kredit: ${creditCoaObj.code} - ${creditCoaObj.name}`}>
-                                Kredit: <span className="font-mono font-bold">{creditCoaObj.code}</span> — {creditCoaObj.name}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-2 px-3 min-w-[160px]">
+                          <td className="py-2 px-3 min-w-[150px]">
                             <SearchableSelect
                               value={line.vendorName || ''}
                               onChange={(val) => handleBudgetLineChange(idx, 'vendorName', val)}
@@ -874,30 +958,61 @@ export default function TourModule({
                             <select
                               value={line.costingMethod}
                               onChange={(e) => handleBudgetLineChange(idx, 'costingMethod', e.target.value)}
-                              className="px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-semibold"
+                              className="w-full px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg font-semibold"
                             >
                               {COSTING_METHODS.map(m => (
                                 <option key={m.value} value={m.value}>{m.value}</option>
                               ))}
                             </select>
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-2.5 text-center">
                             <input
                               type="number"
                               min="1"
                               value={line.qty}
                               onChange={(e) => handleBudgetLineChange(idx, 'qty', Number(e.target.value) || 0)}
+                              title={isRoom ? 'Qty (Kamar)' : 'Qty'}
                               className="w-16 px-2 py-1 text-xs border border-slate-300 rounded text-center font-mono font-bold"
                             />
+                            {isRoom && (
+                              <div className="text-[9px] text-indigo-600 font-semibold mt-0.5">Kamar</div>
+                            )}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2 px-2.5 text-center">
+                            {isRoom ? (
+                              <>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  value={line.nights || 1}
+                                  onChange={(e) => handleBudgetLineChange(idx, 'nights', Number(e.target.value) || 1)}
+                                  title="Lama Menginap (Malam)"
+                                  className="w-14 px-2 py-1 text-xs border border-indigo-300 bg-indigo-50/40 rounded text-center font-mono font-bold text-indigo-900"
+                                />
+                                <div className="text-[9px] text-indigo-600 font-semibold mt-0.5">Malam</div>
+                              </>
+                            ) : (
+                              <span
+                                className="inline-block px-2 py-1 text-xs text-slate-300 font-mono select-none"
+                                title="Input Malam hanya aktif untuk metode Per Room"
+                              >
+                                –
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right">
                             <input
-                              type="number"
-                              min="0"
-                              value={line.unitPrice}
-                              onChange={(e) => handleBudgetLineChange(idx, 'unitPrice', Number(e.target.value) || 0)}
-                              className="w-28 px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold"
+                              type="text"
+                              inputMode="numeric"
+                              value={formatThousandId(line.unitPrice)}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => handleBudgetLineChange(idx, 'unitPrice', parseDigitsOnly(e.target.value))}
+                              title={isRoom ? 'Harga / Malam' : 'Harga Satuan'}
+                              className="w-32 px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold"
                             />
+                            {isRoom && (
+                              <div className="text-[9px] text-indigo-600 font-semibold mt-0.5">Harga / Malam</div>
+                            )}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
                             {formatRupiah(line.lineTotal)}
@@ -971,10 +1086,11 @@ export default function TourModule({
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Harga / Pax</label>
                     <input
-                      type="number"
-                      min="0"
-                      value={bookingForm.pricePerPax || budgetCalc.sellingPricePerPax}
-                      onChange={(e) => setBookingForm({ ...bookingForm, pricePerPax: Number(e.target.value) || 0 })}
+                      type="text"
+                      inputMode="numeric"
+                      value={formatThousandId(bookingForm.pricePerPax || budgetCalc.sellingPricePerPax)}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => setBookingForm({ ...bookingForm, pricePerPax: parseDigitsOnly(e.target.value) })}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg font-mono font-bold text-right"
                     />
                   </div>
@@ -986,46 +1102,116 @@ export default function TourModule({
                   </button>
                 </form>
 
+                {/* Notifikasi Manager jika ada pengajuan diskon Pending Approval */}
+                {tourBookings.some(b => b.discountStatus === 'Pending Approval') && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center justify-between gap-2">
+                    <div>
+                      <strong>🔔 Pengajuan Diskon Menunggu Persetujuan Manager:</strong> Terdapat{' '}
+                      <strong>{tourBookings.filter(b => b.discountStatus === 'Pending Approval').length}</strong> booking yang memerlukan review & approval diskon sebelum Proforma/Invoice dapat diterbitkan.
+                    </div>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto border border-slate-200 rounded-xl">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase">
-                        <th className="py-2.5 px-4">No. Booking</th>
-                        <th className="py-2.5 px-4">Customer</th>
-                        <th className="py-2.5 px-4 text-center">Seat</th>
-                        <th className="py-2.5 px-4 text-right">Harga/Pax</th>
-                        <th className="py-2.5 px-4 text-right">Total</th>
-                        <th className="py-2.5 px-4 text-center">Status</th>
-                        <th className="py-2.5 px-4 text-right">Aksi</th>
+                        <th className="py-2.5 px-3">No. Booking</th>
+                        <th className="py-2.5 px-3">Customer</th>
+                        <th className="py-2.5 px-2 text-center">Seat</th>
+                        <th className="py-2.5 px-3 text-right">Harga/Pax</th>
+                        <th className="py-2.5 px-3 text-right">Total</th>
+                        <th className="py-2.5 px-3 text-center">Status & Workflow</th>
+                        <th className="py-2.5 px-3 text-right">Aksi</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {tourBookings.map(b => (
-                        <tr key={b.id}>
-                          <td className="py-2.5 px-4 font-mono font-bold text-slate-700">{b.bookingNumber}</td>
-                          <td className="py-2.5 px-4 font-semibold text-slate-800">{b.customerName}</td>
-                          <td className="py-2.5 px-4 text-center font-mono font-bold">{b.seats}</td>
-                          <td className="py-2.5 px-4 text-right font-mono">{formatRupiah(b.pricePerPax)}</td>
-                          <td className="py-2.5 px-4 text-right font-mono font-bold text-emerald-700">{formatRupiah(b.totalAmount)}</td>
-                          <td className="py-2.5 px-4 text-center">
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                              {b.status}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await deleteTourBooking(b.id);
-                                if (onRefresh) await onRefresh();
-                              }}
-                              className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                      {tourBookings.map(b => {
+                        const isExpanded = expandedBookingId === b.id;
+                        return (
+                          <React.Fragment key={b.id}>
+                            <tr className={isExpanded ? 'bg-indigo-50/40' : 'hover:bg-slate-50/60'}>
+                              <td className="py-2.5 px-3 font-mono font-bold text-slate-700">{b.bookingNumber}</td>
+                              <td className="py-2.5 px-3 font-semibold text-slate-800">{b.customerName}</td>
+                              <td className="py-2.5 px-2 text-center font-mono font-bold">{b.seats}</td>
+                              <td className="py-2.5 px-3 text-right font-mono">{formatRupiah(b.pricePerPax)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">{formatRupiah(b.totalAmount)}</td>
+                              <td className="py-2.5 px-3 text-center">
+                                <div className="flex flex-wrap items-center justify-center gap-1">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    b.status === 'Cancelled' ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'
+                                  }`}>
+                                    {b.status}
+                                  </span>
+                                  {b.discountStatus === 'Pending Approval' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
+                                      Diskon Pending
+                                    </span>
+                                  )}
+                                  {b.salesInvoiceNumber && (
+                                    <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[9px] font-mono font-bold">
+                                      {b.salesInvoiceNumber}
+                                    </span>
+                                  )}
+                                  {b.completionStatus === 'Completed' && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-bold">
+                                      Revenue Diakui
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedBookingId(isExpanded ? null : b.id)}
+                                    className={`px-2.5 py-1 text-[11px] font-bold rounded-lg transition cursor-pointer ${
+                                      isExpanded
+                                        ? 'bg-indigo-600 text-white'
+                                        : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200'
+                                    }`}
+                                  >
+                                    {isExpanded ? 'Tutup Workflow' : 'Workflow & Pricing'}
+                                  </button>
+                                  {!b.salesInvoiceId && !b.salesOrderId && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        await deleteTourBooking(b.id);
+                                        if (onRefresh) await onRefresh();
+                                      }}
+                                      title="Hapus booking operasional (belum dikonversi)"
+                                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr>
+                                <td colSpan={7} className="px-3 pb-3 bg-white">
+                                  <TourBookingWorkflowPanel
+                                    booking={b}
+                                    tour={selectedTour}
+                                    estimatedModalPerPax={budgetCalc.modalPerPax}
+                                    baseSellingPricePerPax={budgetCalc.sellingPricePerPax}
+                                    customerList={customerList}
+                                    salesInvoices={salesInvoices}
+                                    coaList={coaList}
+                                    allBookings={bookings}
+                                    currentUser={currentUser}
+                                    onRefresh={onRefresh}
+                                    onNavigateTab={onNavigateTab}
+                                    showToast={showToast}
+                                  />
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

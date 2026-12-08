@@ -91,6 +91,34 @@ export default function JournalModule({
     { accountCode: '', accountName: '', description: '', debit: 0, credit: 0 }
   ]);
 
+  // Kumpulan ID & nomor jurnal yang sudah pernah di-reversal (cegah double reversal di UI)
+  const reversedLookup = useMemo(() => {
+    const ids = new Set();
+    const entryNumbers = new Set();
+    for (const j of journalEntries) {
+      if (j.reversedFromId) ids.add(j.reversedFromId);
+      const refNo = String(j.referenceNo || '');
+      if (refNo.startsWith('REV-')) {
+        entryNumbers.add(refNo.slice(4));
+      }
+    }
+    return { ids, entryNumbers };
+  }, [journalEntries]);
+
+  const canReverseJournal = (j) => {
+    if (!j || j.status !== 'Posted') return false;
+    const isReversalEntry =
+      j.journalType === 'Jurnal Pembalik' ||
+      Boolean(j.reversedFromId) ||
+      String(j.entryNumber || '').startsWith('REV-') ||
+      String(j.referenceNo || '').startsWith('REV-');
+    if (isReversalEntry) return false;
+    if (reversedLookup.ids.has(j.id) || reversedLookup.entryNumbers.has(j.entryNumber)) {
+      return false;
+    }
+    return true;
+  };
+
   // Filtered Journals
   const filteredJournals = useMemo(() => {
     return journalEntries.filter(j => {
@@ -285,7 +313,10 @@ export default function JournalModule({
     setIsSubmitting(true);
     try {
       const rev = await reverseJournalEntry(reversingEntry, reverseReason, currentUser);
-      showToast?.(`Jurnal Pembalik ${rev.entryNumber} berhasil diposting!`, 'success');
+      const syncMsg = rev.syncedPurchaseRequest
+        ? ` Status ${rev.syncedPurchaseRequest.requestNumber} otomatis disinkronkan menjadi ${rev.syncedPurchaseRequest.toStatus}.`
+        : '';
+      showToast?.(`Jurnal Pembalik ${rev.entryNumber} berhasil diposting!${syncMsg}`, 'success');
       setReversingEntry(null);
       setReverseReason('');
       await onRefresh();
@@ -568,7 +599,7 @@ export default function JournalModule({
                                   </button>
                                 </>
                               )}
-                              {j.status === 'Posted' && (
+                              {canReverseJournal(j) && (
                                 <button
                                   onClick={() => { setReversingEntry(j); setReverseReason(''); }}
                                   className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg transition"

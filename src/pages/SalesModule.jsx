@@ -21,6 +21,7 @@ export default function SalesModule({
   tourList = [],
   taxSettings = null,
   onRefresh,
+  onNavigateTab,
   showToast
 }) {
   const { currentUser } = useAuth();
@@ -234,7 +235,19 @@ export default function SalesModule({
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">{inv.invoiceNumber}</td>
                       <td className="py-3 px-4 whitespace-nowrap">{formatDateIndo(inv.invoiceDate)}</td>
                       <td className="py-3 px-4 font-semibold text-slate-800">{inv.customerName}</td>
-                      <td className="py-3 px-4 text-slate-600 max-w-[200px] truncate">{inv.title}</td>
+                      <td className="py-3 px-4 text-slate-600 max-w-[220px]">
+                        <div className="truncate">{inv.title}</div>
+                        {inv.tourCode && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab?.('tours')}
+                            title="Buka Master Tour & Booking terkait"
+                            className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-mono font-bold hover:bg-indigo-100 cursor-pointer"
+                          >
+                            Tour: {inv.tourCode}{inv.deferRevenue ? ' • Deferred Rev' : ''}
+                          </button>
+                        )}
+                      </td>
                       <td className="py-3 px-4 text-right font-mono">{formatRupiah(inv.dpp)}</td>
                       <td className="py-3 px-4 text-right font-mono text-slate-600">{formatRupiah(inv.ppnAmount)}</td>
                       <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">{formatRupiah(inv.totalAmount)}</td>
@@ -242,7 +255,8 @@ export default function SalesModule({
                       <td className="py-3 px-4 text-center">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           inv.status === 'Lunas' ? 'bg-teal-100 text-teal-800'
-                          : inv.status === 'Posted' || inv.status === 'Sebagian Dibayar' ? 'bg-emerald-100 text-emerald-800'
+                          : inv.status === 'Void/Cancelled' ? 'bg-rose-100 text-rose-800'
+                          : inv.status === 'Posted' || inv.status === 'Issued' || inv.status === 'Sebagian Dibayar' ? 'bg-emerald-100 text-emerald-800'
                           : 'bg-slate-100 text-slate-700'
                         }`}>
                           {inv.status}
@@ -258,11 +272,11 @@ export default function SalesModule({
                             Posting Jurnal
                           </button>
                         )}
-                        {(inv.status === 'Posted' || inv.status === 'Sebagian Dibayar') && (
+                        {(inv.status === 'Posted' || inv.status === 'Issued' || inv.status === 'Sebagian Dibayar') && (
                           <button
                             onClick={() => {
                               setPayModalInvoice(inv);
-                              setPayForm({ paymentDate: today, amount: inv.remainingAmount, cashAccountCode: cashBankAccounts[0]?.code || '1102', referenceNo: `RCV-${inv.invoiceNumber}` });
+                              setPayForm({ paymentDate: today, amount: inv.remainingAmount, cashAccountCode: cashBankAccounts[0]?.code || '1-1002', referenceNo: `RCV-${inv.invoiceNumber}` });
                             }}
                             className="px-2.5 py-1 text-[10px] font-bold bg-emerald-600 text-white rounded-md hover:bg-emerald-700 flex items-center gap-1 mx-auto"
                           >

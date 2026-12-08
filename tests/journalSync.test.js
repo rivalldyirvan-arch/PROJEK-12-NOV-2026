@@ -13,9 +13,11 @@ globalThis.localStorage = {
 import { INITIAL_COA } from '../src/lib/initialData.js';
 import {
   savePurchaseRequest,
+  fetchPurchaseRequests,
   saveJournalEntry,
   fetchJournalEntries,
   fetchAuditLogs,
+  reverseJournalEntry,
   voidOrReverseSourceJournals,
   deletePurchaseRequest
 } from '../src/lib/databaseService.js';
@@ -142,18 +144,26 @@ describe('Mandatory 10-Point Automatic Journal Integration & Accounting Synchron
     assert.equal(cf.reconciled, true);
   });
 
-  it('Test 6–7 & 10: Batalkan/Hapus pengajuan Approved → Jurnal VOID, seluruh laporan kembali 0, Audit Trail tetap ada', async () => {
+  it('Test 6–7 & 10: Hapus pengajuan Approved → Status Ditolak (data tidak hilang), Jurnal otomatis REVERSAL, seluruh laporan kembali 0, Audit Trail lengkap', async () => {
     await approveAndPost(samplePR);
 
-    // 6. Hapus / batalkan pengajuan Approved
+    // 6. Hapus pengajuan Approved -> tidak menghapus data, ubah status menjadi Ditolak & reversal jurnal
     await deletePurchaseRequest(samplePR.id, { pr: samplePR, currentUser: approver });
 
+    // Pastikan data PR TIDAK hilang, melainkan berstatus Ditolak
+    const prsAfter = await fetchPurchaseRequests();
+    const cancelledPR = prsAfter.find(p => p.id === samplePR.id);
+    assert.ok(cancelledPR, 'Data PR tidak boleh hilang walau dihapus');
+    assert.equal(cancelledPR.status, 'Ditolak');
+
+    // Pastikan jurnal asli berstatus Reversed dan jurnal pembalik (Posted) otomatis dibuat
     const journals = await fetchJournalEntries();
-    assert.equal(journals.length, 1, 'Jurnal tidak dihapus permanen agar audit trail terjaga');
-    assert.equal(journals[0].status, 'Void');
-    assert.ok(journals[0].voidedAt, 'voidedAt wajib tercatat');
-    assert.equal(journals[0].voidedBy, approver.fullName);
-    assert.ok(journals[0].voidReason, 'voidReason wajib tercatat');
+    assert.equal(journals.length, 2, 'Jurnal asli (Reversed) + Jurnal Pembalik (Posted) tersimpan utuh');
+    const originalJ = journals.find(j => j.referenceNo === samplePR.requestNumber);
+    const reversalJ = journals.find(j => j.reversedFromId === originalJ.id);
+    assert.equal(originalJ.status, 'Reversed');
+    assert.ok(reversalJ, 'Jurnal Pembalik otomatis wajib terbentuk');
+    assert.equal(reversalJ.status, 'Posted');
 
     // 7. Periksa kembali seluruh laporan → dampak transaksi sudah 0
     const balances = calculateBalancesFromJournals(INITIAL_COA, journals);
@@ -175,10 +185,16 @@ describe('Mandatory 10-Point Automatic Journal Integration & Accounting Synchron
     assert.equal(bs.totalEquity, 0);
     assert.equal(bs.isBalanced, true);
 
+    const cf = buildCashFlowStatement({ coaList: INITIAL_COA, journalEntries: journals, startDate: '2026-12-01', endDate: '2026-12-31' });
+    assert.equal(cf.netProfit, 0);
+    assert.equal(cf.changeAP, 0);
+    assert.equal(cf.operatingCashFlow, 0);
+    assert.equal(cf.reconciled, true);
+
     // 10. Pastikan audit trail tersedia
     const audits = await fetchAuditLogs();
-    const voidAudit = audits.find(a => a.action === 'VOID_JOURNAL');
-    assert.ok(voidAudit, 'Audit log VOID_JOURNAL wajib tersimpan');
+    assert.ok(audits.find(a => a.action === 'REVERSE_JOURNAL'), 'Audit log REVERSE_JOURNAL wajib tersimpan');
+    assert.ok(audits.find(a => a.action === 'REJECT_PURCHASE_REQUEST'), 'Audit log REJECT_PURCHASE_REQUEST wajib tersimpan');
   });
 
   it('Test 8 & 9: Approve berulang kali tidak membuat jurnal ganda & Batalkan dua kali tidak membatalkan ganda', async () => {
@@ -210,5 +226,46 @@ describe('Mandatory 10-Point Automatic Journal Integration & Accounting Synchron
     });
     assert.equal(v2.affectedCount, 0);
     assert.equal(v2.alreadyVoided, true);
+  });
+
+  it('11. Reversal manual dari Jurnal Umum otomatis menyinkronkan status PR sumber (2-way sync)', async () => {
+    const approvedPR = await savePurchaseRequest({ ...samplePR, status: 'Disetujui' });
+    const posted = await saveJournalEntry(
+      {
+        entryDate: approvedPR.requestDate,
+        sourceModule: 'Pembelian',
+        referenceId: approvedPR.id,
+        referenceNo: approvedPR.requestNumber,
+        description: `Pengakuan Hutang: ${approvedPR.title}`,
+        status: 'Posted',
+        lines: [
+          { accountCode: '6-1006', accountName: 'Biaya Perlengkapan Kantor', debit: 10000000, credit: 0 },
+          { accountCode: '1-1010', accountName: 'PPN Masukan', debit: 1100000, credit: 0 },
+          { accountCode: '2-1001', accountName: 'Hutang Usaha (Accounts Payable)', debit: 0, credit: 11100000 }
+        ]
+      },
+      { idempotent: true, currentUser: approver, coaList: INITIAL_COA }
+    );
+
+    const rev = await reverseJournalEntry(posted, 'Batal dari Jurnal Umum', approver);
+    assert.equal(rev.syncedPurchaseRequest?.requestNumber, approvedPR.requestNumber);
+    assert.equal(rev.syncedPurchaseRequest?.toStatus, 'Ditolak');
+
+    const prsAfter = await fetchPurchaseRequests();
+    const updatedPR = prsAfter.find(p => p.id === approvedPR.id);
+    assert.equal(updatedPR.status, 'Ditolak');
+
+    const logs = await fetchAuditLogs();
+    assert.ok(logs.some(l => l.action === 'SYNC_PR_FROM_JOURNAL_REVERSAL' && l.entityId === approvedPR.id));
+
+    // Cegah double reversal: jurnal pembalik maupun jurnal yang sudah di-reverse tidak boleh di-reverse ulang
+    await assert.rejects(
+      () => reverseJournalEntry(rev, 'Coba double reversal atas REV', approver),
+      /double reversal/i
+    );
+    await assert.rejects(
+      () => reverseJournalEntry(posted, 'Coba double reversal atas jurnal asal', approver),
+      /double reversal/i
+    );
   });
 });

@@ -280,10 +280,12 @@ function MainAppContent() {
                   bookings={tourBookings}
                   productList={productList}
                   vendorList={vendorList}
+                  customerList={customers}
                   coaList={coaList}
                   purchaseRequests={purchaseRequests}
                   salesInvoices={salesInvoices}
                   onRefresh={loadData}
+                  onNavigateTab={setActiveTab}
                   showToast={showToast}
                 />
               )}
@@ -409,6 +411,7 @@ function MainAppContent() {
                   tourList={tourList}
                   taxSettings={taxSettings}
                   onRefresh={loadData}
+                  onNavigateTab={setActiveTab}
                   showToast={showToast}
                 />
               )}
@@ -431,6 +434,7 @@ function MainAppContent() {
                   coaList={coaList}
                   tourList={tourList}
                   taxSettings={taxSettings}
+                  journalEntries={journalEntriesList}
                   onRefresh={loadData}
                   showToast={showToast}
                 />

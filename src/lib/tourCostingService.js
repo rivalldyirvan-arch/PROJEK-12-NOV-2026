@@ -31,6 +31,8 @@ export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPe
   const computedLines = (lines || []).map((line) => {
     const method = line.costingMethod || 'Per Pax';
     const qty = Number(line.qty) || 0;
+    const isRoom = method === 'Per Room';
+    const nights = isRoom ? Math.max(1, Number(line.nights) || 1) : 1;
     const unitPrice = Number(line.unitPrice) || 0;
 
     let lineTotal = 0;
@@ -42,7 +44,12 @@ export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPe
       lineTotal = effectiveQty * unitPrice;
       lineModalPerPax = lineTotal / safePax;
       perPaxCost += lineModalPerPax;
-    } else if (method === 'Per Group' || method === 'Per Room') {
+    } else if (method === 'Per Room') {
+      // Khusus metode Room: Qty Kamar × Lama Menginap (Malam) × Harga / Malam
+      lineTotal = qty * nights * unitPrice;
+      lineModalPerPax = lineTotal / safePax;
+      sharingCostTotal += lineTotal;
+    } else if (method === 'Per Group') {
       lineTotal = qty * unitPrice;
       lineModalPerPax = lineTotal / safePax;
       sharingCostTotal += lineTotal;
@@ -57,6 +64,7 @@ export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPe
 
     return {
       ...line,
+      nights,
       lineTotal,
       lineModalPerPax
     };
@@ -164,8 +172,9 @@ export function buildTourAnalytics({
         bvaMap.set(cat, { category: cat, budget: 0, actual: 0 });
       }
       const qty = Number(line.qty) || 0;
+      const nights = line.costingMethod === 'Per Room' ? Math.max(1, Number(line.nights) || 1) : 1;
       const price = Number(line.unitPrice) || 0;
-      bvaMap.get(cat).budget += qty * price;
+      bvaMap.get(cat).budget += qty * nights * price;
     });
   });
 
@@ -240,7 +249,8 @@ export function buildTourAnalytics({
       (tm.budgetObj.lines || []).forEach(line => {
         if ((line.category || '').toLowerCase().includes('hotel') || (line.productName || '').toLowerCase().includes('hotel')) {
           const hotelName = line.vendorName || line.productName || 'Hotel';
-          hotelMap.set(hotelName, (hotelMap.get(hotelName) || 0) + ((Number(line.qty) || 0) * (Number(line.unitPrice) || 0)));
+          const nights = line.costingMethod === 'Per Room' ? Math.max(1, Number(line.nights) || 1) : 1;
+          hotelMap.set(hotelName, (hotelMap.get(hotelName) || 0) + ((Number(line.qty) || 0) * nights * (Number(line.unitPrice) || 0)));
         }
       });
     }

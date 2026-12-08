@@ -213,4 +213,35 @@ describe('3. Alur Travel ERP: Tour Costing & 8 Laporan Profitabilitas', () => {
     assert.equal(analytics.vendorCostAnalysis.length, 1);
     assert.equal(analytics.hotelCostRows.length, 1);
   });
+
+  it('menghitung metode Per Room = Qty Kamar × Malam × Harga/Malam dan tidak mengalikan Malam untuk metode lain', () => {
+    const linesWithRoom = [
+      { id: 'r1', category: 'Hotel', productName: 'Tiket Hotel', costingMethod: 'Per Room', qty: 2, nights: 4, unitPrice: 750000 },
+      { id: 'r2', category: 'Transport', productName: 'Bus', costingMethod: 'Per Group', qty: 1, nights: 4, unitPrice: 5000000 },
+      { id: 'r3', category: 'Hotel', productName: 'Hotel Lama Tanpa Nights', costingMethod: 'Per Room', qty: 3, unitPrice: 1000000 }
+    ];
+
+    const calc = calculateBudgetSummary(linesWithRoom, 10, 20);
+    // r1: 2 kamar × 4 malam × 750.000 = 6.000.000
+    assert.equal(calc.computedLines[0].lineTotal, 6000000);
+    assert.equal(calc.computedLines[0].nights, 4);
+    // r2 (Per Group): nights diabaikan -> 1 × 5.000.000 = 5.000.000
+    assert.equal(calc.computedLines[1].lineTotal, 5000000);
+    assert.equal(calc.computedLines[1].nights, 1);
+    // r3 (Per Room legacy tanpa nights): default nights = 1 -> 3 × 1 × 1.000.000 = 3.000.000
+    assert.equal(calc.computedLines[2].lineTotal, 3000000);
+    assert.equal(calc.computedLines[2].nights, 1);
+
+    // Total Modal = 6jt + 5jt + 3jt = 14.000.000; Modal/Pax = 1.400.000; Harga Jual/Pax (+20%) = 1.680.000
+    assert.equal(calc.totalBudgetCost, 14000000);
+    assert.equal(calc.modalPerPax, 1400000);
+    assert.equal(calc.sellingPricePerPax, 1680000);
+    assert.equal(calc.profitPerPax, 280000);
+    assert.equal(calc.projectedProfit, 2800000);
+
+    // Guard jumlah peserta 0 (tidak NaN / Infinity)
+    const zeroPax = calculateBudgetSummary(linesWithRoom, 0, 20);
+    assert.ok(Number.isFinite(zeroPax.modalPerPax));
+    assert.equal(zeroPax.paxCount, 1);
+  });
 });
