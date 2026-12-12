@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Database, CheckCircle, AlertTriangle, X, Copy, RefreshCw, ExternalLink } from 'lucide-react';
+import { Database, CheckCircle, AlertTriangle, X, Copy, RefreshCw, ExternalLink, Trash2 } from 'lucide-react';
 import { getActiveSupabaseConfig, saveSupabaseCredentials } from '../lib/supabase';
-import { testSupabaseConnection, clearLocalDummyCache } from '../lib/databaseService';
+import { testSupabaseConnection, clearLocalDummyCache, resetTestingData } from '../lib/databaseService';
 
 export default function SupabaseConfigModal({ isOpen, onClose, onRefreshData }) {
   const [url, setUrl] = useState('');
   const [key, setKey] = useState('');
   const [status, setStatus] = useState(null);
   const [testing, setTesting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showSql, setShowSql] = useState(false);
 
@@ -42,6 +43,23 @@ export default function SupabaseConfigModal({ isOpen, onClose, onRefreshData }) 
       clearLocalDummyCache();
       onRefreshData();
       onClose();
+    }
+  };
+
+  const handleResetTestData = async () => {
+    if (!window.confirm('Kosongkan seluruh data Penjualan, Pembelian, Pembayaran, Jurnal Umum & Saldo COA (jadi Rp 0), serta Master Tour (Supabase + Lokal)?\n\nMaster COA, Customer, Vendor, Produk, dan User tetap aman.')) {
+      return;
+    }
+    setResetting(true);
+    try {
+      await resetTestingData();
+      if (onRefreshData) await onRefreshData();
+      alert('Data Penjualan, Pembelian, Pembayaran, Jurnal/Saldo COA, dan Master Tour berhasil dikosongkan!');
+      onClose();
+    } catch (err) {
+      alert('Gagal mengosongkan data: ' + (err?.message || 'Error'));
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -325,15 +343,27 @@ ON CONFLICT (id) DO NOTHING;`;
 
         {/* Footer Actions */}
         <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={handleResetDemo}
-            className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 font-medium transition"
-            title="Bersihkan cache lokal"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            Bersihkan Cache Lokal
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 font-medium transition"
+              title="Bersihkan cache lokal"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Bersihkan Cache Lokal
+            </button>
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={handleResetTestData}
+              className="text-xs text-rose-600 hover:text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2.5 py-1.5 rounded-lg flex items-center gap-1 font-semibold transition disabled:opacity-50"
+              title="Kosongkan Data Penjualan, Pembelian, Pembayaran, Jurnal, Saldo COA, dan Master Tour di Supabase & Lokal"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {resetting ? 'Mengosongkan...' : 'Kosongkan Data Uji (Penjualan, Pembelian, Jurnal, Tour)'}
+            </button>
+          </div>
 
           <div className="flex items-center gap-2">
             <button

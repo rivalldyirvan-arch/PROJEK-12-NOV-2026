@@ -47,6 +47,7 @@ export const ERP_MENU_LABELS = {
   'documents': 'Manajemen Dokumen & Arsip',
   'sales': 'Penjualan & Piutang',
   'purchases': 'Pengajuan & Pembelian',
+  'employees': 'Karyawan, BPJS & Penggajian',
   'expenses': 'Biaya & Kas / Bank',
   'taxes': 'Rekap Pajak PPh & PPN',
   'tax-settings': 'Pengaturan Pajak (COA PPN & PPh)',
@@ -165,6 +166,12 @@ export default function Sidebar({
           icon: ShoppingCart,
           badge: stats?.pendingPrCount ? `${stats.pendingPrCount} Pending` : null,
           badgeColor: 'bg-amber-100 text-amber-800'
+        },
+        {
+          id: 'employees',
+          label: 'Karyawan, BPJS & Gaji',
+          sub: 'PPh 21 TER, Pinjaman & Slip',
+          icon: UserCheck
         },
         {
           id: 'expenses',

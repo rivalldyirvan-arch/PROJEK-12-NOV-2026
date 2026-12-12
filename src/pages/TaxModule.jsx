@@ -35,6 +35,7 @@ export default function TaxModule({
   purchaseRequests = [],
   salesInvoices = [],
   operationalExpenses = [],
+  payrollRuns = [],
   onRefresh,
   showToast
 }) {
@@ -84,8 +85,43 @@ export default function TaxModule({
     status: 'Lunas / Disetor (NTPN)'
   });
 
+  const payrollPph21Records = React.useMemo(() => {
+    const rows = [];
+    (payrollRuns || [])
+      .filter(r => r.status === 'Posted' && Number(r.totalPph21 || 0) > 0)
+      .forEach(r => {
+        (r.items || []).forEach(it => {
+          if (Number(it.pph21Amount || 0) <= 0) return;
+          rows.push({
+            id: `tax-payroll-${r.id}-${it.employeeId}`,
+            taxType: 'PPh 21',
+            taxPeriodMonth: Number(r.periodMonth),
+            taxPeriodYear: Number(r.periodYear),
+            transactionDate: r.payrollDate,
+            referenceNo: r.payrollNumber,
+            sourceModule: 'Payroll & HR',
+            taxpayerName: it.employeeName,
+            taxpayerNpwp: '',
+            hasNpwp: true,
+            taxObjectCode: '21-100-01',
+            taxObjectDescription: `Pegawai Tetap (${it.pph21Category || 'TER'})`,
+            grossAmount: Number(it.grossIncome || 0),
+            dppAmount: Number(it.grossIncome || 0),
+            taxRate: it.grossIncome > 0 ? Number(((Number(it.pph21Amount) / Number(it.grossIncome)) * 100).toFixed(2)) : 0,
+            taxAmount: Number(it.pph21Amount || 0),
+            billingId: '',
+            ntpn: '',
+            paymentDate: '',
+            status: 'Draft / Belum Disetor',
+            isReadOnlyPayroll: true
+          });
+        });
+      });
+    return rows;
+  }, [payrollRuns]);
+
   // Filtered List
-  const filteredList = taxRecords.filter((rec) => {
+  const filteredList = [...taxRecords, ...payrollPph21Records].filter((rec) => {
     const matchesTax = selectedTaxType === 'Semua' || rec.taxType === selectedTaxType;
     const matchesMonth = selectedMonth === 0 || rec.taxPeriodMonth === selectedMonth;
     const matchesYear = rec.taxPeriodYear === selectedYear;

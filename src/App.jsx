@@ -26,6 +26,7 @@ import TourModule from './pages/TourModule';
 import TourReportsModule from './pages/TourReportsModule';
 import DesignStudioModule from './pages/DesignStudioModule';
 import DocumentTemplateSettingsModule from './pages/DocumentTemplateSettingsModule';
+import EmployeePayrollModule from './pages/EmployeePayrollModule';
 import LoginPage from './pages/LoginPage';
 import { AuthProvider, useAuth } from './lib/authContext';
 import { ThemeProvider, useTheme } from './lib/themeContext';
@@ -57,6 +58,10 @@ import {
   fetchTaxSettings,
   fetchPayments,
   fetchPaymentAllocations,
+  fetchEmployees,
+  fetchEmployeeLoans,
+  fetchPayrollRuns,
+  fetchPayrollSettings,
   testSupabaseConnection 
 } from './lib/databaseService';
 
@@ -122,6 +127,10 @@ function MainAppContent() {
   const [taxSettings, setTaxSettings] = useState(null);
   const [payments, setPayments] = useState([]);
   const [paymentAllocations, setPaymentAllocations] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [employeeLoans, setEmployeeLoans] = useState([]);
+  const [payrollRuns, setPayrollRuns] = useState([]);
+  const [payrollSettings, setPayrollSettings] = useState(null);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -133,7 +142,7 @@ function MainAppContent() {
       setLoading(true);
     }
     try {
-      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, toursData, itinData, budgetData, bookingData, taxSet, payData, allocData, conn] = await Promise.all([
+      const [coa, vendors, products, purchases, taxes, assets, categories, journals, periods, sequences, mappings, audits, docs, custs, sinvs, exps, cbtx, postings, movements, disposals, toursData, itinData, budgetData, bookingData, taxSet, payData, allocData, empData, loanData, payrollData, payrollCfgData, conn] = await Promise.all([
         fetchCOA(),
         fetchVendors(),
         fetchProducts(),
@@ -161,6 +170,10 @@ function MainAppContent() {
         fetchTaxSettings(),
         fetchPayments(),
         fetchPaymentAllocations(),
+        fetchEmployees(),
+        fetchEmployeeLoans(),
+        fetchPayrollRuns(),
+        fetchPayrollSettings(),
         testSupabaseConnection()
       ]);
 
@@ -191,6 +204,10 @@ function MainAppContent() {
       setTaxSettings(taxSet || null);
       setPayments(payData || []);
       setPaymentAllocations(allocData || []);
+      setEmployees(empData || []);
+      setEmployeeLoans(loanData || []);
+      setPayrollRuns(payrollData || []);
+      setPayrollSettings(payrollCfgData || null);
       setIsSupabaseActive(conn.connected);
     } catch (err) {
       console.error('Error loading data:', err);
@@ -462,6 +479,19 @@ function MainAppContent() {
                 />
               )}
 
+              {activeTab === 'employees' && (
+                <EmployeePayrollModule
+                  employees={employees}
+                  employeeLoans={employeeLoans}
+                  payrollRuns={payrollRuns}
+                  payrollSettings={payrollSettings}
+                  coaList={coaList}
+                  onRefresh={loadData}
+                  onNavigateTab={setActiveTab}
+                  showToast={showToast}
+                />
+              )}
+
               {activeTab === 'taxes' && (
                 <TaxModule 
                   taxRecords={taxRecords}
@@ -469,6 +499,7 @@ function MainAppContent() {
                   purchaseRequests={purchaseRequests}
                   salesInvoices={salesInvoices}
                   operationalExpenses={operationalExpenses}
+                  payrollRuns={payrollRuns}
                   onRefresh={loadData}
                   showToast={showToast}
                 />

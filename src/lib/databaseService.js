@@ -25,6 +25,10 @@ import {
   calculateInvoiceStatusFromAllocations,
   buildTwoStepPaymentJournalLines
 } from './paymentService.js';
+import {
+  DEFAULT_PAYROLL_SETTINGS,
+  buildPayrollJournalLines
+} from './payrollService.js';
 
 const STORAGE_KEYS = {
   COA: 'app_coa_data',
@@ -59,7 +63,11 @@ const STORAGE_KEYS = {
   TOUR_BOOKINGS: 'app_tour_bookings_data',
   TAX_SETTINGS: 'app_tax_settings_data',
   PAYMENTS: 'app_payments_data',
-  PAYMENT_ALLOCATIONS: 'app_payment_allocations_data'
+  PAYMENT_ALLOCATIONS: 'app_payment_allocations_data',
+  EMPLOYEES: 'app_employees_data',
+  EMPLOYEE_LOANS: 'app_employee_loans_data',
+  PAYROLL_RUNS: 'app_payroll_runs_data',
+  PAYROLL_SETTINGS: 'app_payroll_settings_data'
 };
 
 export const DEFAULT_TAX_SETTINGS = normalizeTaxConfig({});
@@ -4244,7 +4252,7 @@ export async function fetchTours() {
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tours').select('*').order('departure_date', { ascending: false });
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(t => ({
           id: t.id,
           tourCode: t.tour_code,
@@ -4261,7 +4269,8 @@ export async function fetchTours() {
           closedBy: t.closed_by || '',
           closedAt: t.closed_at || null
         }));
-        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
+        setLocal(STORAGE_KEYS.TOURS, mapped);
+        return mapped;
       }
     } catch (err) {
       console.warn('Error fetching tours from Supabase:', err);
@@ -4324,9 +4333,10 @@ export async function fetchTourItineraries() {
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_itineraries').select('*');
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(r => ({ id: r.id, tourCode: r.tour_code, days: r.days || [] }));
-        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
+        setLocal(STORAGE_KEYS.TOUR_ITINERARIES, mapped);
+        return mapped;
       }
     } catch (err) {
       console.warn('Error fetching tour_itineraries:', err);
@@ -4367,7 +4377,7 @@ export async function fetchTourBudgets() {
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_budgets').select('*');
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(r => ({
           id: r.id,
           tourCode: r.tour_code,
@@ -4378,7 +4388,8 @@ export async function fetchTourBudgets() {
           approvedAt: r.approved_at || null,
           lines: r.lines || []
         }));
-        return mergeRemoteAndLocal(mapped, localCache, 'tourCode');
+        setLocal(STORAGE_KEYS.TOUR_BUDGETS, mapped);
+        return mapped;
       }
     } catch (err) {
       console.warn('Error fetching tour_budgets:', err);
@@ -4424,7 +4435,7 @@ export async function fetchTourBookings() {
   if (supabase) {
     try {
       const { data, error } = await supabase.from('tour_bookings').select('*').order('booking_date', { ascending: false });
-      if (!error && data && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         const mapped = data.map(b => {
           const localMatch = Array.isArray(localCache) ? localCache.find(lb => lb.id === b.id) : null;
           const wf = (b.workflow_data && typeof b.workflow_data === 'object' && Object.keys(b.workflow_data).length > 0)
@@ -4446,7 +4457,8 @@ export async function fetchTourBookings() {
             salesInvoiceId: b.sales_invoice_id || wf.salesInvoiceId || null
           };
         });
-        return mergeRemoteAndLocal(mapped, localCache, 'bookingNumber');
+        setLocal(STORAGE_KEYS.TOUR_BOOKINGS, mapped);
+        return mapped;
       }
     } catch (err) {
       console.warn('Error fetching tour_bookings:', err);
@@ -4981,3 +4993,785 @@ export async function voidTwoStepPayment(payment, reason = '', currentUser = nul
     throw err;
   }
 }
+
+/**
+ * Kosongkan data Penjualan, Jurnal & Nominal Saldo COA, serta Master Tour
+ * di Supabase maupun localStorage untuk keperluan pengujian ulang.
+ */
+export async function resetTestingData() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('payment_allocations').delete().neq('id', '__none__');
+      await supabase.from('payments').delete().neq('id', '__none__');
+      await supabase.from('payment_transactions').delete().neq('id', '__none__');
+      await supabase.from('sales_invoices').delete().neq('id', '__none__');
+      await supabase.from('purchase_requests').delete().neq('id', '__none__');
+      await supabase.from('tour_bookings').delete().neq('id', '__none__');
+      await supabase.from('tour_budgets').delete().neq('id', '__none__');
+      await supabase.from('tour_itineraries').delete().neq('id', '__none__');
+      await supabase.from('tours').delete().neq('id', '__none__');
+      await supabase.from('journal_lines').delete().neq('id', '__none__');
+      await supabase.from('journal_entries').delete().neq('id', '__none__');
+      await supabase.from('coa').update({ balance: 0 }).neq('code', '__none__');
+    } catch (err) {
+      console.warn('Reset testing data Supabase warning:', err);
+    }
+  }
+
+  const keysToClear = [
+    STORAGE_KEYS.SALES_INVOICES,
+    STORAGE_KEYS.PURCHASES,
+    STORAGE_KEYS.JOURNAL_ENTRIES,
+    STORAGE_KEYS.TOURS,
+    STORAGE_KEYS.TOUR_ITINERARIES,
+    STORAGE_KEYS.TOUR_BUDGETS,
+    STORAGE_KEYS.TOUR_BOOKINGS,
+    STORAGE_KEYS.PAYMENTS,
+    STORAGE_KEYS.PAYMENT_ALLOCATIONS,
+    STORAGE_KEYS.PAYMENT_TRANSACTIONS
+  ];
+  keysToClear.forEach((k) => setLocal(k, []));
+  setLocal(STORAGE_KEYS.PURCHASES_PAYMENTS, {});
+
+  const existingCoa = getLocal(STORAGE_KEYS.COA, null);
+  if (Array.isArray(existingCoa)) {
+    setLocal(STORAGE_KEYS.COA, existingCoa.map((c) => ({ ...c, balance: 0 })));
+  }
+
+  return true;
+}
+
+// ============================================================================
+// 15. MODUL KARYAWAN, PINJAMAN, BPJS, PPh 21 & PENGGAJIAN (PAYROLL)
+// ============================================================================
+
+export async function fetchPayrollSettings() {
+  const saved = getLocal(STORAGE_KEYS.PAYROLL_SETTINGS, null);
+  if (saved && typeof saved === 'object') {
+    return {
+      ...DEFAULT_PAYROLL_SETTINGS,
+      ...saved,
+      coa: { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(saved.coa || {}) }
+    };
+  }
+  return DEFAULT_PAYROLL_SETTINGS;
+}
+
+export async function savePayrollSettings(settings) {
+  const normalized = {
+    ...DEFAULT_PAYROLL_SETTINGS,
+    ...settings,
+    coa: { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(settings?.coa || {}) }
+  };
+  setLocal(STORAGE_KEYS.PAYROLL_SETTINGS, normalized);
+  return normalized;
+}
+
+export async function fetchEmployees() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('employees').select('*').order('employee_code', { ascending: true });
+      if (!error && Array.isArray(data)) {
+        const mapped = data.map(e => ({
+          id: e.id,
+          employeeCode: e.employee_code,
+          fullName: e.full_name,
+          nik: e.nik || '',
+          npwp: e.npwp || '',
+          ptkpStatus: e.ptkp_status || 'TK/0',
+          department: e.department || 'Operations',
+          position: e.position || '',
+          joinDate: e.join_date || '',
+          employmentStatus: e.employment_status || 'Tetap',
+          bankName: e.bank_name || '',
+          bankAccount: e.bank_account || '',
+          bankAccountHolder: e.bank_account_holder || '',
+          baseSalary: Number(e.base_salary || 0),
+          fixedAllowances: Array.isArray(e.fixed_allowances) ? e.fixed_allowances : [],
+          taxMethod: e.tax_method || 'Gross',
+          bpjsBorneByCompany: Boolean(e.bpjs_borne_by_company),
+          ikutBpjsKes: e.ikut_bpjs_kes !== false,
+          ikutBpjsTk: e.ikut_bpjs_tk !== false,
+          ikutJp: e.ikut_jp !== false,
+          isActive: e.is_active !== false
+        }));
+        setLocal(STORAGE_KEYS.EMPLOYEES, mapped);
+        return mapped;
+      }
+    } catch (err) {
+      console.warn('Error fetching employees from Supabase:', err);
+    }
+  }
+  return getLocal(STORAGE_KEYS.EMPLOYEES, []);
+}
+
+export async function saveEmployee(emp) {
+  const id = emp.id || `emp-${Date.now()}`;
+  const cleanEmp = {
+    ...emp,
+    id,
+    baseSalary: Number(emp.baseSalary || 0),
+    fixedAllowances: Array.isArray(emp.fixedAllowances) ? emp.fixedAllowances : [],
+    ptkpStatus: emp.ptkpStatus || 'TK/0',
+    taxMethod: emp.taxMethod || 'Gross',
+    bpjsBorneByCompany: Boolean(emp.bpjsBorneByCompany),
+    ikutBpjsKes: emp.ikutBpjsKes !== false,
+    ikutBpjsTk: emp.ikutBpjsTk !== false,
+    ikutJp: emp.ikutJp !== false,
+    isActive: emp.isActive !== false
+  };
+
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('employees').upsert({
+        id: cleanEmp.id,
+        employee_code: cleanEmp.employeeCode,
+        full_name: cleanEmp.fullName,
+        nik: cleanEmp.nik || null,
+        npwp: cleanEmp.npwp || null,
+        ptkp_status: cleanEmp.ptkpStatus,
+        department: cleanEmp.department || 'Operations',
+        position: cleanEmp.position || null,
+        join_date: cleanEmp.joinDate || null,
+        employment_status: cleanEmp.employmentStatus || 'Tetap',
+        bank_name: cleanEmp.bankName || null,
+        bank_account: cleanEmp.bankAccount || null,
+        bank_account_holder: cleanEmp.bankAccountHolder || null,
+        base_salary: cleanEmp.baseSalary,
+        fixed_allowances: cleanEmp.fixedAllowances,
+        tax_method: cleanEmp.taxMethod,
+        bpjs_borne_by_company: cleanEmp.bpjsBorneByCompany,
+        ikut_bpjs_kes: cleanEmp.ikutBpjsKes,
+        ikut_bpjs_tk: cleanEmp.ikutBpjsTk,
+        ikut_jp: cleanEmp.ikutJp,
+        is_active: cleanEmp.isActive,
+        updated_at: new Date().toISOString()
+      });
+    } catch (err) {
+      console.warn('Supabase upsert employee error:', err);
+    }
+  }
+
+  const local = getLocal(STORAGE_KEYS.EMPLOYEES, []);
+  const idx = local.findIndex(e => e.id === cleanEmp.id);
+  setLocal(STORAGE_KEYS.EMPLOYEES, idx >= 0 ? local.map((e, i) => (i === idx ? cleanEmp : e)) : [...local, cleanEmp]);
+  return cleanEmp;
+}
+
+export async function deleteEmployee(id) {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('employees').delete().eq('id', id);
+    } catch (err) {
+      console.warn('Supabase delete employee error:', err);
+    }
+  }
+  const local = getLocal(STORAGE_KEYS.EMPLOYEES, []);
+  setLocal(STORAGE_KEYS.EMPLOYEES, local.filter(e => e.id !== id));
+}
+
+export async function fetchEmployeeLoans() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.from('employee_loans').select('*').order('loan_date', { ascending: false });
+      if (!error && Array.isArray(data)) {
+        const mapped = data.map(l => ({
+          id: l.id,
+          loanNumber: l.loan_number,
+          employeeId: l.employee_id,
+          employeeName: l.employee_name,
+          loanDate: l.loan_date,
+          principalAmount: Number(l.principal_amount || 0),
+          tenorMonths: Number(l.tenor_months || 1),
+          monthlyInstallment: Number(l.monthly_installment || 0),
+          paidAmount: Number(l.paid_amount || 0),
+          remainingAmount: Number(l.remaining_amount || 0),
+          cashAccountCode: l.cash_account_code || '',
+          receivableAccountCode: l.receivable_account_code || '1-1004',
+          notes: l.notes || '',
+          status: l.status || 'Active',
+          journalEntryId: l.journal_entry_id || null,
+          journalEntryNumber: l.journal_entry_number || '',
+          createdBy: l.created_by || ''
+        }));
+        setLocal(STORAGE_KEYS.EMPLOYEE_LOANS, mapped);
+        return mapped;
+      }
+    } catch (err) {
+      console.warn('Error fetching employee_loans from Supabase:', err);
+    }
+  }
+  return getLocal(STORAGE_KEYS.EMPLOYEE_LOANS, []);
+}
+
+export async function createAndDisburseEmployeeLoan({
+  employee,
+  loanNumber,
+  loanDate,
+  principalAmount,
+  tenorMonths = 1,
+  cashAccountCode,
+  cashAccountName = '',
+  notes = '',
+  currentUser = null,
+  coaList = [],
+  settings = null
+}) {
+  const principal = Number(principalAmount) || 0;
+  const tenor = Math.max(1, Number(tenorMonths) || 1);
+  if (!employee?.id) throw new Error('Pilih karyawan terlebih dahulu.');
+  if (principal <= 0) throw new Error('Nominal pinjaman harus lebih dari Rp 0.');
+  if (!cashAccountCode) throw new Error('Pilih akun Kas / Bank pencairan.');
+
+  const [periods, existingLoans, payrollCfg] = await Promise.all([
+    fetchAccountingPeriods(),
+    fetchEmployeeLoans(),
+    settings ? Promise.resolve(settings) : fetchPayrollSettings()
+  ]);
+
+  const periodCheck = validatePeriodNotLocked(loanDate, periods);
+  if (!periodCheck.ok) throw new Error(periodCheck.message);
+
+  const cleanNo = String(loanNumber || '').trim() || `LOAN-${loanDate.slice(0, 7).replace('-', '')}-${String(existingLoans.length + 1).padStart(3, '0')}`;
+  if (existingLoans.some(l => String(l.loanNumber || '').toLowerCase() === cleanNo.toLowerCase())) {
+    throw new Error(`Nomor pinjaman "${cleanNo}" sudah digunakan.`);
+  }
+
+  const receivableCode = payrollCfg?.coa?.employeeLoanReceivableCode || '1-1004';
+  const receivableName = coaList.find(c => c.code === receivableCode)?.name || 'Piutang Karyawan';
+  const cashName = cashAccountName || coaList.find(c => c.code === cashAccountCode)?.name || 'Kas / Bank';
+  const monthlyInstallment = Math.ceil(principal / tenor);
+  const loanId = `loan-${Date.now()}`;
+
+  const journal = await saveJournalEntry({
+    entryDate: loanDate,
+    journalType: 'Jurnal Pengeluaran Kas',
+    sourceModule: 'Pinjaman Karyawan',
+    referenceId: loanId,
+    referenceNo: cleanNo,
+    description: `Pencairan Pinjaman Karyawan ${cleanNo} - ${employee.fullName}`,
+    vendorOrCustomer: employee.fullName,
+    department: employee.department || 'HR & Payroll',
+    status: 'Posted',
+    lines: [
+      {
+        accountCode: receivableCode,
+        accountName: receivableName,
+        description: `Piutang Pinjaman ${employee.fullName} (${cleanNo})`,
+        debit: principal,
+        credit: 0
+      },
+      {
+        accountCode: cashAccountCode,
+        accountName: cashName,
+        description: `Pencairan Kasbon/Pinjaman ${cleanNo}`,
+        debit: 0,
+        credit: principal
+      }
+    ]
+  }, { currentUser, validate: true, coaList });
+
+  const newLoan = {
+    id: loanId,
+    loanNumber: cleanNo,
+    employeeId: employee.id,
+    employeeName: employee.fullName,
+    loanDate,
+    principalAmount: principal,
+    tenorMonths: tenor,
+    monthlyInstallment,
+    paidAmount: 0,
+    remainingAmount: principal,
+    cashAccountCode,
+    receivableAccountCode: receivableCode,
+    notes,
+    status: 'Active',
+    journalEntryId: journal.id,
+    journalEntryNumber: journal.entryNumber,
+    createdBy: currentUser?.fullName || 'Admin'
+  };
+
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('employee_loans').upsert({
+        id: newLoan.id,
+        loan_number: newLoan.loanNumber,
+        employee_id: newLoan.employeeId,
+        employee_name: newLoan.employeeName,
+        loan_date: newLoan.loanDate,
+        principal_amount: newLoan.principalAmount,
+        tenor_months: newLoan.tenorMonths,
+        monthly_installment: newLoan.monthlyInstallment,
+        paid_amount: 0,
+        remaining_amount: principal,
+        cash_account_code: cashAccountCode,
+        receivable_account_code: receivableCode,
+        notes: newLoan.notes,
+        status: 'Active',
+        journal_entry_id: journal.id,
+        journal_entry_number: journal.entryNumber,
+        created_by: newLoan.createdBy
+      });
+    } catch (err) {
+      console.warn('Supabase upsert employee_loans error:', err);
+    }
+  }
+
+  setLocal(STORAGE_KEYS.EMPLOYEE_LOANS, [newLoan, ...existingLoans]);
+
+  await recordAuditLog({
+    userName: newLoan.createdBy,
+    action: 'DISBURSE_EMPLOYEE_LOAN',
+    entityType: 'employee_loans',
+    entityId: newLoan.id,
+    referenceNo: newLoan.loanNumber,
+    afterData: { employeeName: employee.fullName, principalAmount: principal, tenorMonths: tenor, journalEntryNumber: journal.entryNumber },
+    reason: notes || 'Pencairan pinjaman karyawan'
+  });
+
+  return { loan: newLoan, journal };
+}
+
+export async function fetchPayrollRuns() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const [{ data: runs, error: rErr }, { data: items, error: iErr }] = await Promise.all([
+        supabase.from('payroll_runs').select('*').order('period_year', { ascending: false }).order('period_month', { ascending: false }),
+        supabase.from('payroll_items').select('*')
+      ]);
+      if (!rErr && Array.isArray(runs)) {
+        const itemsByRun = {};
+        if (!iErr && Array.isArray(items)) {
+          items.forEach(it => {
+            if (!itemsByRun[it.payroll_run_id]) itemsByRun[it.payroll_run_id] = [];
+            itemsByRun[it.payroll_run_id].push({
+              id: it.id,
+              payrollRunId: it.payroll_run_id,
+              employeeId: it.employee_id,
+              employeeCode: it.employee_code,
+              employeeName: it.employee_name,
+              department: it.department,
+              position: it.position,
+              ptkpStatus: it.ptkp_status,
+              taxMethod: it.tax_method,
+              baseSalary: Number(it.base_salary || 0),
+              allowances: Number(it.allowances || 0),
+              overtimeBonus: Number(it.overtime_bonus || 0),
+              otherAdditions: Number(it.other_additions || 0),
+              taxAllowance: Number(it.tax_allowance || 0),
+              bpjsKesCompany: Number(it.bpjs_kes_company || 0),
+              bpjsKesEmp: Number(it.bpjs_kes_emp || 0),
+              bpjsJhtCompany: Number(it.bpjs_jht_company || 0),
+              bpjsJhtEmp: Number(it.bpjs_jht_emp || 0),
+              bpjsJpCompany: Number(it.bpjs_jp_company || 0),
+              bpjsJpEmp: Number(it.bpjs_jp_emp || 0),
+              bpjsJkk: Number(it.bpjs_jkk || 0),
+              bpjsJkm: Number(it.bpjs_jkm || 0),
+              grossIncome: Number(it.gross_income || 0),
+              pph21Amount: Number(it.pph21_amount || 0),
+              pph21Category: it.pph21_category || '',
+              loanDeduction: Number(it.loan_deduction || 0),
+              otherDeductions: Number(it.other_deductions || 0),
+              netPay: Number(it.net_pay || 0),
+              notes: it.notes || ''
+            });
+          });
+        }
+        const mapped = runs.map(r => ({
+          id: r.id,
+          payrollNumber: r.payroll_number,
+          periodMonth: Number(r.period_month),
+          periodYear: Number(r.period_year),
+          payrollDate: r.payroll_date,
+          status: r.status || 'Draft',
+          totalGross: Number(r.total_gross || 0),
+          totalBpjsCompany: Number(r.total_bpjs_company || 0),
+          totalBpjsEmployee: Number(r.total_bpjs_employee || 0),
+          totalPph21: Number(r.total_pph21 || 0),
+          totalLoanDeduction: Number(r.total_loan_deduction || 0),
+          totalOtherAdditions: Number(r.total_other_additions || 0),
+          totalOtherDeductions: Number(r.total_other_deductions || 0),
+          totalNetPay: Number(r.total_net_pay || 0),
+          journalEntryId: r.journal_entry_id || null,
+          journalEntryNumber: r.journal_entry_number || '',
+          purchaseRequestId: r.purchase_request_id || null,
+          purchaseRequestNumber: r.purchase_request_number || '',
+          notes: r.notes || '',
+          createdBy: r.created_by || '',
+          postedBy: r.posted_by || '',
+          postedAt: r.posted_at || null,
+          items: itemsByRun[r.id] || []
+        }));
+        setLocal(STORAGE_KEYS.PAYROLL_RUNS, mapped);
+        return mapped;
+      }
+    } catch (err) {
+      console.warn('Error fetching payroll_runs from Supabase:', err);
+    }
+  }
+  return getLocal(STORAGE_KEYS.PAYROLL_RUNS, []);
+}
+
+export async function postPayrollRun({
+  payrollNumber,
+  periodMonth,
+  periodYear,
+  payrollDate,
+  items = [],
+  notes = '',
+  currentUser = null,
+  coaList = [],
+  settings = null
+}) {
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error('Minimal 1 karyawan harus dihitung dalam proses penggajian.');
+  }
+
+  const [periods, existingRuns, existingLoans, payrollCfg] = await Promise.all([
+    fetchAccountingPeriods(),
+    fetchPayrollRuns(),
+    fetchEmployeeLoans(),
+    settings ? Promise.resolve(settings) : fetchPayrollSettings()
+  ]);
+
+  const periodCheck = validatePeriodNotLocked(payrollDate, periods);
+  if (!periodCheck.ok) throw new Error(periodCheck.message);
+
+  const dupPeriod = existingRuns.find(
+    r => r.status === 'Posted' && Number(r.periodMonth) === Number(periodMonth) && Number(r.periodYear) === Number(periodYear)
+  );
+  if (dupPeriod) {
+    throw new Error(`Penggajian periode ${String(periodMonth).padStart(2, '0')}/${periodYear} sudah diposting (${dupPeriod.payrollNumber}).`);
+  }
+
+  const cleanNo = String(payrollNumber || '').trim() || `PAYROLL-${periodYear}${String(periodMonth).padStart(2, '0')}-${String(existingRuns.length + 1).padStart(3, '0')}`;
+  if (existingRuns.some(r => String(r.payrollNumber || '').toLowerCase() === cleanNo.toLowerCase())) {
+    throw new Error(`Nomor payroll "${cleanNo}" sudah digunakan.`);
+  }
+
+  const periodLabel = `${String(periodMonth).padStart(2, '0')}/${periodYear}`;
+  const runId = `prl-${Date.now()}`;
+  const actor = currentUser?.fullName || 'Admin Finance';
+
+  const journalLines = buildPayrollJournalLines({
+    payrollNumber: cleanNo,
+    periodLabel,
+    items,
+    coaList,
+    settings: payrollCfg
+  });
+
+  // 1. Posting Jurnal Akrual Penggajian
+  const journal = await saveJournalEntry({
+    entryDate: payrollDate,
+    journalType: 'Jurnal Penggajian',
+    sourceModule: 'Payroll & HR',
+    referenceId: runId,
+    referenceNo: cleanNo,
+    description: `Penggajian Karyawan Periode ${periodLabel} (${cleanNo})`,
+    vendorOrCustomer: 'Karyawan Perusahaan',
+    department: 'HR & Finance',
+    status: 'Posted',
+    lines: journalLines
+  }, { currentUser, validate: true, coaList });
+
+  const totalGross = items.reduce((s, i) => s + (Number(i.grossIncome) || 0), 0);
+  const totalBpjsCompany = items.reduce((s, i) => s + (Number(i.totalBpjsCompany) || 0), 0);
+  const totalBpjsEmployee = items.reduce((s, i) => s + (Number(i.totalBpjsEmp) || 0), 0);
+  const totalPph21 = items.reduce((s, i) => s + (Number(i.pph21Amount) || 0), 0);
+  const totalLoanDeduction = items.reduce((s, i) => s + (Number(i.loanDeduction) || 0), 0);
+  const totalOtherAdditions = items.reduce((s, i) => s + (Number(i.otherAdditions) || 0) + (Number(i.overtimeBonus) || 0), 0);
+  const totalOtherDeductions = items.reduce((s, i) => s + (Number(i.otherDeductions) || 0), 0);
+  const totalNetPay = items.reduce((s, i) => s + (Number(i.netPay) || 0), 0);
+
+  // 2. Buat 1 Pengajuan Pembelian kolektif (PR-PAYROLL) berstatus 'Disetujui - Belum Dibayar'
+  const prId = `pr-payroll-${Date.now()}`;
+  const prNumber = `PR-${cleanNo}`;
+  const salaryExpenseCode = payrollCfg?.coa?.salaryExpenseCode || '6-1001';
+  const salaryPayableCode = payrollCfg?.coa?.salaryPayableCode || '2-1004';
+
+  const savedPR = await savePurchaseRequest({
+    id: prId,
+    requestNumber: prNumber,
+    requestDate: payrollDate,
+    dueDate: payrollDate,
+    requesterName: actor,
+    department: 'HR & Finance',
+    vendorId: null,
+    vendorName: `Payroll Karyawan (${periodLabel})`,
+    title: `Pembayaran Gaji Bersih (Take Home Pay) Periode ${periodLabel}`,
+    description: `Pengajuan pembayaran gaji kolektif untuk ${items.length} karyawan dari ${cleanNo}. Jurnal akrual telah diposting (${journal.entryNumber}).`,
+    subtotal: totalNetPay,
+    discount: 0,
+    dpp: totalNetPay,
+    ppnRate: 0,
+    ppnAmount: 0,
+    hasPph: false,
+    pphType: 'Non-PPh',
+    pphRate: 0,
+    pphAmount: 0,
+    totalPayable: totalNetPay,
+    grandTotal: totalNetPay,
+    paidAmount: 0,
+    remainingPayable: totalNetPay,
+    status: 'Disetujui - Belum Dibayar',
+    approvalDate: new Date().toISOString(),
+    approvedBy: actor,
+    coaDebitAccount: salaryExpenseCode,
+    coaCreditAccount: salaryPayableCode,
+    isPayrollPR: true,
+    items: [
+      {
+        id: `${prId}-1`,
+        productId: '',
+        description: `Gaji Bersih ${items.length} Karyawan Periode ${periodLabel} (${cleanNo})`,
+        coaId: salaryPayableCode,
+        qty: 1,
+        unit: 'Batch',
+        unitPrice: totalNetPay,
+        taxRate: 0,
+        subtotal: totalNetPay
+      }
+    ]
+  });
+
+  // 3. Potong Saldo Pinjaman Karyawan Aktif
+  const updatedLoans = existingLoans.map(loan => {
+    if (loan.status !== 'Active') return loan;
+    const empItem = items.find(i => i.employeeId === loan.employeeId && Number(i.loanDeduction) > 0);
+    if (!empItem) return loan;
+    const deduct = Math.min(Number(loan.remainingAmount) || 0, Number(empItem.loanDeduction) || 0);
+    if (deduct <= 0) return loan;
+    const newPaid = (Number(loan.paidAmount) || 0) + deduct;
+    const newRem = Math.max(0, (Number(loan.remainingAmount) || 0) - deduct);
+    return {
+      ...loan,
+      paidAmount: newPaid,
+      remainingAmount: newRem,
+      status: newRem <= 0.01 ? 'Lunas' : 'Active'
+    };
+  });
+
+  const supabase = getSupabase();
+  const normalizedItems = items.map((it, idx) => ({
+    ...it,
+    id: it.id || `${runId}-I${idx + 1}`,
+    payrollRunId: runId
+  }));
+
+  const newRun = {
+    id: runId,
+    payrollNumber: cleanNo,
+    periodMonth: Number(periodMonth),
+    periodYear: Number(periodYear),
+    payrollDate,
+    status: 'Posted',
+    totalGross,
+    totalBpjsCompany,
+    totalBpjsEmployee,
+    totalPph21,
+    totalLoanDeduction,
+    totalOtherAdditions,
+    totalOtherDeductions,
+    totalNetPay,
+    journalEntryId: journal.id,
+    journalEntryNumber: journal.entryNumber,
+    purchaseRequestId: savedPR.id,
+    purchaseRequestNumber: savedPR.requestNumber,
+    notes,
+    createdBy: actor,
+    postedBy: actor,
+    postedAt: new Date().toISOString(),
+    items: normalizedItems
+  };
+
+  if (supabase) {
+    try {
+      await supabase.from('payroll_runs').upsert({
+        id: newRun.id,
+        payroll_number: newRun.payrollNumber,
+        period_month: newRun.periodMonth,
+        period_year: newRun.periodYear,
+        payroll_date: newRun.payrollDate,
+        status: 'Posted',
+        total_gross: totalGross,
+        total_bpjs_company: totalBpjsCompany,
+        total_bpjs_employee: totalBpjsEmployee,
+        total_pph21: totalPph21,
+        total_loan_deduction: totalLoanDeduction,
+        total_other_additions: totalOtherAdditions,
+        total_other_deductions: totalOtherDeductions,
+        total_net_pay: totalNetPay,
+        journal_entry_id: journal.id,
+        journal_entry_number: journal.entryNumber,
+        purchase_request_id: savedPR.id,
+        purchase_request_number: savedPR.requestNumber,
+        notes,
+        created_by: actor,
+        posted_by: actor,
+        posted_at: newRun.postedAt
+      });
+
+      await supabase.from('payroll_items').upsert(
+        normalizedItems.map(it => ({
+          id: it.id,
+          payroll_run_id: runId,
+          employee_id: it.employeeId,
+          employee_code: it.employeeCode || '',
+          employee_name: it.employeeName,
+          department: it.department || '',
+          position: it.position || '',
+          ptkp_status: it.ptkpStatus || 'TK/0',
+          tax_method: it.taxMethod || 'Gross',
+          base_salary: Number(it.baseSalary || 0),
+          allowances: Number(it.allowances || 0),
+          overtime_bonus: Number(it.overtimeBonus || 0),
+          other_additions: Number(it.otherAdditions || 0),
+          tax_allowance: Number(it.taxAllowance || 0),
+          bpjs_kes_company: Number(it.bpjsKesCompany || 0),
+          bpjs_kes_emp: Number(it.bpjsKesEmp || 0),
+          bpjs_jht_company: Number(it.bpjsJhtCompany || 0),
+          bpjs_jht_emp: Number(it.bpjsJhtEmp || 0),
+          bpjs_jp_company: Number(it.bpjsJpCompany || 0),
+          bpjs_jp_emp: Number(it.bpjsJpEmp || 0),
+          bpjs_jkk: Number(it.bpjsJkk || 0),
+          bpjs_jkm: Number(it.bpjsJkm || 0),
+          gross_income: Number(it.grossIncome || 0),
+          pph21_amount: Number(it.pph21Amount || 0),
+          pph21_category: it.pph21Category || '',
+          loan_deduction: Number(it.loanDeduction || 0),
+          other_deductions: Number(it.otherDeductions || 0),
+          net_pay: Number(it.netPay || 0),
+          notes: it.notes || ''
+        }))
+      );
+
+      for (const l of updatedLoans) {
+        await supabase.from('employee_loans').update({
+          paid_amount: l.paidAmount,
+          remaining_amount: l.remainingAmount,
+          status: l.status
+        }).eq('id', l.id);
+      }
+    } catch (err) {
+      console.warn('Supabase persist payroll warning:', err);
+    }
+  }
+
+  setLocal(STORAGE_KEYS.EMPLOYEE_LOANS, updatedLoans);
+  setLocal(STORAGE_KEYS.PAYROLL_RUNS, [newRun, ...existingRuns]);
+
+  await recordAuditLog({
+    userName: actor,
+    action: 'POST_PAYROLL',
+    entityType: 'payroll_runs',
+    entityId: newRun.id,
+    referenceNo: newRun.payrollNumber,
+    afterData: {
+      period: periodLabel,
+      totalNetPay,
+      totalPph21,
+      journalEntryNumber: journal.entryNumber,
+      purchaseRequestNumber: savedPR.requestNumber
+    },
+    reason: notes || `Posting penggajian ${periodLabel}`
+  });
+
+  return { payrollRun: newRun, journal, purchaseRequest: savedPR };
+}
+
+export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
+  if (!payrollRun?.id) throw new Error('Data payroll tidak ditemukan.');
+  if (payrollRun.status === 'Void') throw new Error('Payroll sudah berstatus Void.');
+  const cleanReason = String(reason || '').trim();
+  if (!cleanReason) throw new Error('Alasan pembatalan payroll wajib diisi.');
+
+  const [periods, payments, allocs, allRuns, allLoans, allPRs, allJournals] = await Promise.all([
+    fetchAccountingPeriods(),
+    fetchPayments(),
+    fetchPaymentAllocations(),
+    fetchPayrollRuns(),
+    fetchEmployeeLoans(),
+    fetchPurchaseRequests(),
+    fetchJournalEntries()
+  ]);
+
+  const periodCheck = validatePeriodNotLocked(payrollRun.payrollDate, periods);
+  if (!periodCheck.ok) throw new Error(periodCheck.message);
+
+  if (payrollRun.purchaseRequestId) {
+    const guard = validateInvoiceCanBeDeletedOrVoided('purchase', payrollRun.purchaseRequestId, payments, allocs);
+    if (!guard.ok) throw new Error(guard.message);
+  }
+
+  let reversalEntry = null;
+  if (payrollRun.journalEntryId) {
+    const origJournal = allJournals.find(j => j.id === payrollRun.journalEntryId);
+    if (origJournal && origJournal.status === 'Posted') {
+      reversalEntry = await reverseJournalEntry(origJournal, `Void Payroll ${payrollRun.payrollNumber}: ${cleanReason}`, currentUser, { skipSourceSync: true });
+    }
+  }
+
+  // Batalkan PR-PAYROLL terkait
+  if (payrollRun.purchaseRequestId) {
+    const linkedPR = allPRs.find(p => p.id === payrollRun.purchaseRequestId);
+    if (linkedPR) {
+      await savePurchaseRequest({ ...linkedPR, status: 'Ditolak' });
+    }
+  }
+
+  // Kembalikan potongan cicilan pinjaman
+  const revertedLoans = allLoans.map(loan => {
+    const empItem = (payrollRun.items || []).find(i => i.employeeId === loan.employeeId && Number(i.loanDeduction) > 0);
+    if (!empItem) return loan;
+    const deduct = Number(empItem.loanDeduction) || 0;
+    const newPaid = Math.max(0, (Number(loan.paidAmount) || 0) - deduct);
+    const newRem = Math.min(Number(loan.principalAmount) || 0, (Number(loan.remainingAmount) || 0) + deduct);
+    return {
+      ...loan,
+      paidAmount: newPaid,
+      remainingAmount: newRem,
+      status: newRem > 0.01 ? 'Active' : 'Lunas'
+    };
+  });
+
+  const voidedRun = { ...payrollRun, status: 'Void' };
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      await supabase.from('payroll_runs').update({ status: 'Void' }).eq('id', payrollRun.id);
+      for (const l of revertedLoans) {
+        await supabase.from('employee_loans').update({
+          paid_amount: l.paidAmount,
+          remaining_amount: l.remainingAmount,
+          status: l.status
+        }).eq('id', l.id);
+      }
+    } catch (err) {
+      console.warn('Supabase void payroll warning:', err);
+    }
+  }
+
+  setLocal(STORAGE_KEYS.EMPLOYEE_LOANS, revertedLoans);
+  setLocal(STORAGE_KEYS.PAYROLL_RUNS, allRuns.map(r => (r.id === payrollRun.id ? voidedRun : r)));
+
+  await recordAuditLog({
+    userName: currentUser?.fullName || 'Admin Finance',
+    action: 'VOID_PAYROLL',
+    entityType: 'payroll_runs',
+    entityId: payrollRun.id,
+    referenceNo: payrollRun.payrollNumber,
+    afterData: { status: 'Void', reversalJournalNumber: reversalEntry?.entryNumber || null },
+    reason: cleanReason
+  });
+
+  return { payrollRun: voidedRun, reversalEntry };
+}
+
