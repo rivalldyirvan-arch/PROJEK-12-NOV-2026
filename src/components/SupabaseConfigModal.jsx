@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Database, CheckCircle, AlertTriangle, X, Copy, RefreshCw, ExternalLink, Trash2 } from 'lucide-react';
+import { Database, CheckCircle, AlertTriangle, X, Copy, RefreshCw, ExternalLink, Trash2, Download, ShieldCheck } from 'lucide-react';
 import { getActiveSupabaseConfig, saveSupabaseCredentials } from '../lib/supabase';
 import { testSupabaseConnection, clearLocalDummyCache, resetTestingData } from '../lib/databaseService';
+import { downloadFullDatabaseBackup, getBackupStatus } from '../lib/backupService';
+import { useAuth } from '../lib/authContext';
 
 export default function SupabaseConfigModal({ isOpen, onClose, onRefreshData }) {
+  const { currentUser } = useAuth();
   const [url, setUrl] = useState('');
   const [key, setKey] = useState('');
   const [status, setStatus] = useState(null);
   const [testing, setTesting] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupMeta, setBackupMeta] = useState(() => getBackupStatus());
   const [copied, setCopied] = useState(false);
   const [showSql, setShowSql] = useState(false);
 
@@ -18,6 +23,7 @@ export default function SupabaseConfigModal({ isOpen, onClose, onRefreshData }) 
       setUrl(config.url || '');
       setKey(config.key || '');
       setStatus(null);
+      setBackupMeta(getBackupStatus());
     }
   }, [isOpen]);
 
@@ -43,6 +49,19 @@ export default function SupabaseConfigModal({ isOpen, onClose, onRefreshData }) 
       clearLocalDummyCache();
       onRefreshData();
       onClose();
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setBackingUp(true);
+    try {
+      const res = await downloadFullDatabaseBackup(currentUser);
+      setBackupMeta(getBackupStatus());
+      alert(`Backup berhasil diunduh!\n\nFile: ${res.filename}\nTabel: ${res.tableCount} tabel\nTotal Data: ${res.totalRecords} baris\n\nSimpan file ini ke Google Drive / OneDrive perusahaan.`);
+    } catch (err) {
+      alert('Gagal membuat backup database: ' + (err?.message || 'Error'));
+    } finally {
+      setBackingUp(false);
     }
   };
 
@@ -310,6 +329,34 @@ ON CONFLICT (id) DO NOTHING;`;
               </div>
             </div>
           )}
+
+          {/* Backup Full Database 1-Klik (JSON) */}
+          <div className={`p-3.5 rounded-xl border space-y-2 ${
+            backupMeta.isReminderDue ? 'bg-amber-50/70 border-amber-200' : 'bg-emerald-50/60 border-emerald-200'
+          }`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className={`w-4 h-4 ${backupMeta.isReminderDue ? 'text-amber-600' : 'text-emerald-600'}`} />
+                <div>
+                  <div className="text-xs font-extrabold text-slate-800">Backup Penuh Database (1-Klik JSON)</div>
+                  <div className="text-[11px] text-slate-600">
+                    {backupMeta.lastBackupAt
+                      ? `Backup terakhir: ${backupMeta.lastBackupAt.slice(0, 16).replace('T', ' ')} (${backupMeta.tableCount} tabel, ${backupMeta.totalRecords} baris)${backupMeta.isReminderDue ? ' — Disarankan backup ulang (>7 hari)' : ''}`
+                      : 'Belum pernah backup dari aplikasi. Disarankan backup rutin mingguan & sebelum tutup buku.'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={backingUp}
+                onClick={handleDownloadBackup}
+                className="px-3.5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {backingUp ? 'Mengunduh Backup...' : 'Download Backup Full (JSON)'}
+              </button>
+            </div>
+          </div>
 
           {/* Toggle SQL */}
           <div className="pt-2 border-t border-slate-100">
