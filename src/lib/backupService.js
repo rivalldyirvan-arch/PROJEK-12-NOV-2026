@@ -16,6 +16,7 @@ export const BACKUP_TABLES = [
   'products',
   'purchase_requests',
   'sales_invoices',
+  'billing_summaries',
   'payments',
   'payment_allocations',
   'journal_entries',

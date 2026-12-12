@@ -14,6 +14,8 @@ export default function CreatePaymentModal({
   onClose,
   paymentType = 'penerimaan',
   initialInvoice = null,
+  initialInvoices = null,
+  defaultNotes = '',
   availableInvoices = [],
   coaList = [],
   coaMappings = [],
@@ -88,11 +90,25 @@ export default function CreatePaymentModal({
       cashBankAccounts.find((c) => String(c.name || '').toLowerCase().includes('bank')) ||
       cashBankAccounts[0];
     setCashAccountCode(defaultCash?.code || '');
-    setNotes('');
+    setNotes(defaultNotes || '');
     setErrorMsg('');
     setExtraInvoiceId('');
 
-    if (initialInvoice) {
+    if (Array.isArray(initialInvoices) && initialInvoices.length > 0) {
+      const rows = initialInvoices
+        .map(inv => getInvoiceMeta(inv))
+        .filter(meta => meta.id && meta.remaining > 0)
+        .map(meta => ({
+          invoiceId: meta.id,
+          invoiceNumber: meta.number,
+          partnerName: meta.partnerName,
+          partnerId: meta.partnerId,
+          total: meta.total,
+          remaining: meta.remaining,
+          amount: String(meta.remaining)
+        }));
+      setAllocRows(rows);
+    } else if (initialInvoice) {
       const meta = getInvoiceMeta(initialInvoice);
       setAllocRows([
         {
@@ -108,7 +124,7 @@ export default function CreatePaymentModal({
     } else {
       setAllocRows([]);
     }
-  }, [isOpen, initialInvoice?.id, paymentType]);
+  }, [isOpen, initialInvoice?.id, initialInvoices, defaultNotes, paymentType]);
 
   // Update auto number when date changes (only if user hasn't heavily customized or still matches pattern)
   const handleDateChange = (newDate) => {

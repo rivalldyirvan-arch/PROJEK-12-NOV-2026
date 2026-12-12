@@ -21,7 +21,7 @@ if (!url || !key) {
 
 const tables = [
   'coa', 'coa_default_mappings', 'vendors', 'customers', 'products',
-  'purchase_requests', 'sales_invoices', 'payments', 'payment_allocations',
+  'purchase_requests', 'sales_invoices', 'billing_summaries', 'payments', 'payment_allocations',
   'journal_entries', 'accounting_periods', 'tax_records',
   'tours', 'tour_itineraries', 'tour_budgets', 'tour_bookings',
   'employees', 'employee_loans', 'payroll_runs', 'payroll_items',

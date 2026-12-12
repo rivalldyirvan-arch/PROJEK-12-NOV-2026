@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   TrendingUp,
   Plus,
@@ -7,6 +7,7 @@ import {
   X,
   Banknote,
   FileText,
+  FileSpreadsheet,
   Trash2,
   Ban,
   AlertTriangle,
@@ -26,6 +27,13 @@ import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
 import CreatePaymentModal from '../components/CreatePaymentModal';
 import PaymentDetailModal from '../components/PaymentDetailModal';
 import SalesMarginReportTab from '../components/SalesMarginReportTab';
+import BillingSummaryTab from '../components/BillingSummaryTab';
+import BillingSummaryPrintModal from '../components/BillingSummaryPrintModal';
+import {
+  fetchBillingSummaries,
+  enrichBillingSummary,
+  buildActiveBillingSummaryByInvoiceMap
+} from '../lib/billingSummaryService';
 import {
   getInvoicePaymentsList,
   validateInvoiceCanBeDeletedOrVoided
@@ -64,7 +72,26 @@ export default function SalesModule({
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState(null);
   const [createPaymentInvoice, setCreatePaymentInvoice] = useState(null);
+  const [createPaymentBatch, setCreatePaymentBatch] = useState(null); // { invoices, notes }
   const [selectedPaymentDetail, setSelectedPaymentDetail] = useState(null);
+  const [billingSummaries, setBillingSummaries] = useState([]);
+  const [selectedInvoiceIdsForBS, setSelectedInvoiceIdsForBS] = useState([]);
+  const [pendingBSInvoiceIds, setPendingBSInvoiceIds] = useState([]);
+  const [quickViewBS, setQuickViewBS] = useState(null);
+
+  const loadBillingSummaries = useCallback(async () => {
+    const list = await fetchBillingSummaries();
+    setBillingSummaries(list);
+  }, []);
+
+  useEffect(() => {
+    loadBillingSummaries();
+  }, [loadBillingSummaries]);
+
+  const activeBSByInvoiceMap = useMemo(
+    () => buildActiveBillingSummaryByInvoiceMap(billingSummaries),
+    [billingSummaries]
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('Semua');
@@ -538,6 +565,9 @@ export default function SalesModule({
             <button onClick={() => setActiveSubTab('invoices')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'invoices' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
               <FileText className="w-3.5 h-3.5 inline mr-1" /> Faktur Penjualan
             </button>
+            <button onClick={() => setActiveSubTab('billing-summary')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'billing-summary' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'}`}>
+              <FileSpreadsheet className="w-3.5 h-3.5 inline mr-1" /> Billing Summary ({billingSummaries.filter(b => b.status !== 'Dibatalkan').length})
+            </button>
             <button onClick={() => setActiveSubTab('customers')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'customers' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
               <Users className="w-3.5 h-3.5 inline mr-1" /> Pelanggan ({customers.length})
             </button>
@@ -565,7 +595,7 @@ export default function SalesModule({
       </div>
 
       {/* Summary Cards & Search Bar (khusus tab Faktur & Pelanggan) */}
-      {activeSubTab !== 'margin-report' && (
+      {(activeSubTab === 'invoices' || activeSubTab === 'customers') && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
@@ -669,12 +699,60 @@ export default function SalesModule({
           coaList={coaList}
           onNavigateTab={onNavigateTab}
         />
+      ) : activeSubTab === 'billing-summary' ? (
+        <BillingSummaryTab
+          billingSummaries={billingSummaries}
+          salesInvoices={salesInvoices}
+          customers={customers}
+          initialSelectedInvoiceIds={pendingBSInvoiceIds}
+          onClearInitialSelection={() => setPendingBSInvoiceIds([])}
+          onPayInvoices={(invs, notes) => setCreatePaymentBatch({ invoices: invs, notes })}
+          onRefreshSummaries={loadBillingSummaries}
+          currentUser={currentUser}
+          showToast={showToast}
+        />
       ) : activeSubTab === 'invoices' ? (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="space-y-3">
+          {selectedInvoiceIdsForBS.length > 0 && (() => {
+            const picked = salesInvoices.filter(i => selectedInvoiceIdsForBS.includes(i.id));
+            const totalRem = picked.reduce((s, i) => s + Number(i.remainingAmount || 0), 0);
+            return (
+              <div className="bg-indigo-900 text-white px-4 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 shadow-md">
+                <div className="text-xs">
+                  <strong>{picked.length} Faktur Penjualan dipilih</strong> • Total Sisa Piutang:{' '}
+                  <strong className="font-mono text-emerald-300">{formatRupiah(totalRem)}</strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInvoiceIdsForBS([])}
+                    className="px-3 py-1.5 text-xs font-semibold text-slate-300 hover:text-white"
+                  >
+                    Batal Pilih
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingBSInvoiceIds(selectedInvoiceIdsForBS);
+                      setSelectedInvoiceIdsForBS([]);
+                      setActiveSubTab('billing-summary');
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    Buat Billing Summary dari Pilihan
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                  <th className="py-3 px-3 w-9 text-center" title="Pilih faktur untuk Billing Summary">BS</th>
                   <th className="py-3 px-4">No. Faktur</th>
                   <th className="py-3 px-4">Tanggal</th>
                   <th className="py-3 px-4">Pelanggan</th>
@@ -689,10 +767,28 @@ export default function SalesModule({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredInvoices.length === 0 ? (
-                  <tr><td colSpan={10} className="py-12 text-center text-slate-400">{salesInvoices.length === 0 ? 'Belum ada faktur penjualan.' : 'Tidak ada faktur yang cocok dengan pencarian/filter.'}</td></tr>
+                  <tr><td colSpan={11} className="py-12 text-center text-slate-400">{salesInvoices.length === 0 ? 'Belum ada faktur penjualan.' : 'Tidak ada faktur yang cocok dengan pencarian/filter.'}</td></tr>
                 ) : (
-                  filteredInvoices.map(inv => (
-                    <tr key={inv.id} className={`hover:bg-slate-50 ${inv.status === 'Void/Cancelled' ? 'opacity-65 bg-rose-50/20' : ''}`}>
+                  filteredInvoices.map(inv => {
+                    const linkedBS = activeBSByInvoiceMap.get(inv.id);
+                    const canSelectBS = !linkedBS && !['Draft', 'Void', 'Void/Cancelled', 'Dibatalkan', 'Cancelled'].includes(inv.status);
+                    const isCheckedBS = selectedInvoiceIdsForBS.includes(inv.id);
+                    return (
+                    <tr key={inv.id} className={`hover:bg-slate-50 ${inv.status === 'Void/Cancelled' ? 'opacity-65 bg-rose-50/20' : ''} ${isCheckedBS ? 'bg-indigo-50/40' : ''}`}>
+                      <td className="py-3 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={!canSelectBS}
+                          checked={isCheckedBS}
+                          onChange={() =>
+                            setSelectedInvoiceIdsForBS(prev =>
+                              prev.includes(inv.id) ? prev.filter(x => x !== inv.id) : [...prev, inv.id]
+                            )
+                          }
+                          title={linkedBS ? `Sudah masuk di ${linkedBS.summaryNumber}` : 'Centang untuk digabung ke Billing Summary'}
+                          className="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer disabled:opacity-30"
+                        />
+                      </td>
                       <td className="py-3 px-4 font-mono font-bold">
                         <button
                           type="button"
@@ -702,6 +798,18 @@ export default function SalesModule({
                         >
                           {inv.invoiceNumber}
                         </button>
+                        {linkedBS && (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => setQuickViewBS(linkedBS)}
+                              title="Klik untuk membuka Billing Summary"
+                              className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 text-[9px] font-mono font-bold hover:bg-purple-100 cursor-pointer"
+                            >
+                              {linkedBS.summaryNumber}
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">{formatDateIndo(inv.invoiceDate)}</td>
                       <td className="py-3 px-4 font-semibold text-slate-800">{inv.customerName}</td>
@@ -774,11 +882,13 @@ export default function SalesModule({
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
+        </div>
         </div>
       ) : (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
@@ -997,11 +1107,6 @@ export default function SalesModule({
                                   </div>
                                 ) : null}
                               />
-                              {it.salesAccountCode && (
-                                <div className="text-[9px] font-mono text-emerald-700 mt-0.5 truncate">
-                                  COA: {it.salesAccountCode}
-                                </div>
-                              )}
                             </td>
                             <td className="py-2 px-2">
                               <input
@@ -1092,19 +1197,6 @@ export default function SalesModule({
                       })}
                     </tbody>
                   </table>
-                </div>
-
-                {/* Info Koneksi Akun COA Pendapatan Otomatis dari Master Produk */}
-                <div className="px-3 py-2 bg-emerald-50/70 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold">Koneksi Akun COA Pendapatan (Kredit — Otomatis dari Master Produk):</span>
-                  <span className="font-mono font-bold">
-                    {Array.from(
-                      new Set((invForm.items || []).map(it => it.salesAccountCode).filter(Boolean))
-                    ).map(code => {
-                      const acc = coaList.find(c => c.code === code);
-                      return acc ? `${code} (${acc.name})` : code;
-                    }).join(' · ') || 'Pilih produk untuk menentukan akun COA Pendapatan'}
-                  </span>
                 </div>
               </div>
 
@@ -1249,12 +1341,17 @@ export default function SalesModule({
         );
       })()}
 
-      {/* Modal Buat Pembayaran Two-Step (Penerimaan Bayaran) */}
+      {/* Modal Buat Pembayaran Two-Step (Penerimaan Bayaran — Single atau Batch Billing Summary) */}
       <CreatePaymentModal
-        isOpen={Boolean(createPaymentInvoice)}
-        onClose={() => setCreatePaymentInvoice(null)}
+        isOpen={Boolean(createPaymentInvoice || createPaymentBatch)}
+        onClose={() => {
+          setCreatePaymentInvoice(null);
+          setCreatePaymentBatch(null);
+        }}
         paymentType="penerimaan"
         initialInvoice={createPaymentInvoice}
+        initialInvoices={createPaymentBatch?.invoices || null}
+        defaultNotes={createPaymentBatch?.notes || ''}
         availableInvoices={salesInvoices}
         coaList={coaList}
         coaMappings={coaMappings}
@@ -1266,8 +1363,21 @@ export default function SalesModule({
         currentUser={currentUser}
         onSuccess={async () => {
           if (onRefresh) await onRefresh();
+          await loadBillingSummaries();
         }}
         showToast={showToast}
+      />
+
+      {/* Quick Preview Modal untuk badge Billing Summary pada tabel Faktur */}
+      <BillingSummaryPrintModal
+        isOpen={Boolean(quickViewBS)}
+        onClose={() => setQuickViewBS(null)}
+        summary={quickViewBS ? enrichBillingSummary(quickViewBS, salesInvoices) : null}
+        customer={customers.find(c => c.id === quickViewBS?.customerId || c.name === quickViewBS?.customerName)}
+        onPayAll={(bs) => {
+          setQuickViewBS(null);
+          setCreatePaymentBatch({ invoices: bs.linkedInvoices, notes: `Pelunasan Billing Summary ${bs.summaryNumber}` });
+        }}
       />
 
       {/* Modal Detail & Void Pembayaran */}
