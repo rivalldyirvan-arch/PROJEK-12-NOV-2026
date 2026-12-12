@@ -378,41 +378,71 @@ export default function SalesInvoicePrintModal({
               </div>
 
               {/* 4. TABEL RINCIAN PENJUALAN */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <table className="inv-table w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr
-                      style={{
-                        backgroundColor: activeTemplate.tableHeaderBg,
-                        color: activeTemplate.tableHeaderText
-                      }}
-                    >
-                      <th className="py-2.5 px-3 w-10 text-center font-semibold">No</th>
-                      {showCols.code && <th className="py-2.5 px-3 w-24 font-semibold">Kode</th>}
-                      <th className="py-2.5 px-3 font-semibold">Deskripsi Produk / Jasa</th>
-                      <th className="py-2.5 px-3 w-14 text-right font-semibold">Qty</th>
-                      {showCols.unit && <th className="py-2.5 px-3 w-20 text-center font-semibold">Satuan</th>}
-                      <th className="py-2.5 px-3 w-28 text-right font-semibold">Harga</th>
-                      {showCols.discount && <th className="py-2.5 px-3 w-24 text-right font-semibold">Diskon</th>}
-                      <th className="py-2.5 px-3 w-32 text-right font-semibold">Jumlah</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {items.map((it) => (
-                      <tr key={it.no}>
-                        <td className="py-2.5 px-3 text-center text-slate-500">{it.no}</td>
-                        {showCols.code && <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">{it.code}</td>}
-                        <td className="py-2.5 px-3 text-slate-800 whitespace-normal break-words">{it.description}</td>
-                        <td className="py-2.5 px-3 text-right font-mono">{it.qty}</td>
-                        {showCols.unit && <td className="py-2.5 px-3 text-center text-slate-600">{it.unit}</td>}
-                        <td className="py-2.5 px-3 text-right font-mono">{formatRupiah(it.unitPrice)}</td>
-                        {showCols.discount && <td className="py-2.5 px-3 text-right font-mono text-rose-600">{it.discount > 0 ? formatRupiah(it.discount) : '-'}</td>}
-                        <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">{formatRupiah(it.amount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              {(() => {
+                const includeFee = Boolean(invoice.includeServiceFee);
+                const hasServiceFee = items.some(it => Number(it.serviceFee || 0) > 0);
+                const showFeeCols = hasServiceFee && !includeFee;
+                return (
+                  <div className="space-y-1">
+                    <div className="border border-slate-200 rounded-xl overflow-hidden">
+                      <table className="inv-table w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr
+                            style={{
+                              backgroundColor: activeTemplate.tableHeaderBg,
+                              color: activeTemplate.tableHeaderText
+                            }}
+                          >
+                            <th className="py-2.5 px-3 w-10 text-center font-semibold">No</th>
+                            {showCols.code && <th className="py-2.5 px-3 w-24 font-semibold">Kode</th>}
+                            <th className="py-2.5 px-3 font-semibold">Deskripsi Produk / Jasa</th>
+                            <th className="py-2.5 px-3 w-14 text-right font-semibold">Qty</th>
+                            {showCols.unit && <th className="py-2.5 px-3 w-20 text-center font-semibold">Unit</th>}
+                            <th className="py-2.5 px-3 w-28 text-right font-semibold">Amount</th>
+                            {showFeeCols && <th className="py-2.5 px-2 w-16 text-center font-semibold">Fee %</th>}
+                            {showFeeCols && <th className="py-2.5 px-3 w-28 text-right font-semibold">Service Fee</th>}
+                            {showCols.discount && !hasServiceFee && <th className="py-2.5 px-3 w-24 text-right font-semibold">Diskon</th>}
+                            <th className="py-2.5 px-3 w-32 text-right font-semibold">Total Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {items.map((it) => (
+                            <tr key={it.no}>
+                              <td className="py-2.5 px-3 text-center text-slate-500">{it.no}</td>
+                              {showCols.code && <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">{it.code}</td>}
+                              <td className="py-2.5 px-3 text-slate-800 whitespace-normal break-words">{it.description}</td>
+                              <td className="py-2.5 px-3 text-right font-mono">{it.qty}</td>
+                              {showCols.unit && <td className="py-2.5 px-3 text-center text-slate-600">{it.unit}</td>}
+                              <td className="py-2.5 px-3 text-right font-mono">
+                                {formatRupiah(includeFee ? (it.displayUnitPrice ?? it.unitPrice) : it.unitPrice)}
+                              </td>
+                              {showFeeCols && (
+                                <td className="py-2.5 px-2 text-center font-mono text-slate-600">
+                                  {it.feePercent > 0 ? `${it.feePercent}%` : '-'}
+                                </td>
+                              )}
+                              {showFeeCols && (
+                                <td className="py-2.5 px-3 text-right font-mono text-indigo-700">
+                                  {it.serviceFee > 0 ? formatRupiah(it.serviceFee) : '-'}
+                                </td>
+                              )}
+                              {showCols.discount && !hasServiceFee && (
+                                <td className="py-2.5 px-3 text-right font-mono text-rose-600">{it.discount > 0 ? formatRupiah(it.discount) : '-'}</td>
+                              )}
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">{formatRupiah(it.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {includeFee && hasServiceFee && (
+                      <div className="text-[10px] text-slate-500 italic px-1">
+                        * Harga satuan (Amount) yang tertera sudah termasuk Service Fee.
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 5. RINGKASAN TAGIHAN & 6. INFORMASI PEMBAYARAN */}
               <div className="inv-summary-grid grid grid-cols-1 md:grid-cols-2 gap-4">

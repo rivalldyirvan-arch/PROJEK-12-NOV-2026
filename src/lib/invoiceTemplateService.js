@@ -173,18 +173,31 @@ export function normalizeInvoiceItems(inv) {
     return inv.items.map((item, idx) => {
       const qty = Number(item.qty || 1);
       const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
+      const feePercent = Number(item.feePercent || 0);
+      const serviceFee = Number(item.serviceFee || 0);
       const discount = Number(item.discount || 0);
+      const baseLine = qty * unitPrice;
       const lineTotal = item.amount !== undefined
         ? Number(item.amount)
-        : Math.max(0, qty * unitPrice - discount);
+        : Math.max(0, baseLine + serviceFee - discount);
+      const includeFee = Boolean(inv?.includeServiceFee);
+      // Jika ceklis "Harga sudah termasuk Service Fee" aktif, gabungkan serviceFee ke harga satuan tampilan invoice
+      const displayUnitPrice = includeFee && qty > 0
+        ? Math.round((baseLine + serviceFee) / qty)
+        : unitPrice;
       return {
         no: idx + 1,
+        productId: item.productId || '',
         code: item.code || item.productCode || '-',
         description: item.description || item.name || inv.title || '-',
         qty,
         unit: item.unit || 'Paket',
         unitPrice,
+        displayUnitPrice,
+        feePercent,
+        serviceFee,
         discount,
+        salesAccountCode: item.salesAccountCode || inv.salesAccountCode || '4-1001',
         amount: lineTotal
       };
     });

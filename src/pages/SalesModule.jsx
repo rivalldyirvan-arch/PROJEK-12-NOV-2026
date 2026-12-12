@@ -163,10 +163,47 @@ export default function SalesModule({
     [coaList]
   );
 
-  const revenueAccounts = useMemo(
-    () => coaList.filter(c => c.category === 'Revenue' || c.category === 'Other Revenue'),
-    [coaList]
-  );
+  const sellableProducts = useMemo(() => {
+    const active = (productList || []).filter(p => p.isActive !== false);
+    // Prioritaskan produk yang dicentang "Saya jual produk ini" (isSold), namun tetap tampilkan semua produk aktif agar tidak memblokir
+    return [...active].sort((a, b) => Number(Boolean(b.isSold)) - Number(Boolean(a.isSold)));
+  }, [productList]);
+
+  const formatThousandId = (val) => (Number(val) || 0).toLocaleString('id-ID');
+  const parseDigitsOnly = (raw) => {
+    const digits = String(raw ?? '').replace(/\D/g, '');
+    return digits ? Number(digits) : 0;
+  };
+
+  const createEmptySalesItem = () => ({
+    id: `sitem-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    productId: '',
+    code: '',
+    description: '',
+    qty: 1,
+    unit: 'Pax',
+    unitPrice: 0,
+    feePercent: 0,
+    serviceFee: 0,
+    discount: 0,
+    amount: 0,
+    salesAccountCode: ''
+  });
+
+  const recomputeSalesFormFromItems = (prev, nextItems) => {
+    const nextSub = nextItems.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+    const firstCoa = nextItems.find(it => it.salesAccountCode)?.salesAccountCode || prev.salesAccountCode || '4-1001';
+    const autoTitle = prev.title?.trim()
+      ? prev.title
+      : nextItems.map(it => it.description).filter(Boolean).slice(0, 2).join(', ');
+    return {
+      ...prev,
+      items: nextItems,
+      subtotal: nextItems.length > 0 ? nextSub : prev.subtotal,
+      salesAccountCode: firstCoa,
+      title: autoTitle
+    };
+  };
 
   const handleOpenCreateInvoice = () => {
     setEditingInvoice(null);
@@ -182,18 +219,46 @@ export default function SalesModule({
       subtotal: 0,
       discount: 0,
       ppnRate: 11,
+      includeServiceFee: false,
       salesAccountCode: '4-1001',
       tourCode: '',
       salesOrderId: '',
       bookingId: '',
       bankAccountId: tpl.defaultBankId || '',
-      items: []
+      items: [createEmptySalesItem()]
     });
     setIsInvoiceModalOpen(true);
   };
 
   const handleOpenEditInvoice = (inv) => {
     setEditingInvoice(inv);
+    const normalizedItems = Array.isArray(inv.items) && inv.items.length > 0
+      ? inv.items.map((it, idx) => {
+          const qty = Number(it.qty || 1);
+          const unitPrice = Number(it.unitPrice ?? it.price ?? 0);
+          const serviceFee = Number(it.serviceFee || 0);
+          const feePercent = it.feePercent !== undefined
+            ? Number(it.feePercent)
+            : (qty * unitPrice > 0 ? Number(((serviceFee / (qty * unitPrice)) * 100).toFixed(2)) : 0);
+          const amount = it.amount !== undefined ? Number(it.amount) : (qty * unitPrice + serviceFee);
+          const linkedProd = productList.find(p => p.id === it.productId || (it.code && p.code === it.code));
+          return {
+            id: it.id || `sitem-edit-${idx}`,
+            productId: it.productId || linkedProd?.id || '',
+            code: it.code || linkedProd?.code || '',
+            description: it.description || '',
+            qty,
+            unit: it.unit || linkedProd?.unit || 'Paket',
+            unitPrice,
+            feePercent,
+            serviceFee,
+            discount: Number(it.discount || 0),
+            amount,
+            salesAccountCode: it.salesAccountCode || linkedProd?.salesAccountCode || inv.salesAccountCode || '4-1001'
+          };
+        })
+      : [createEmptySalesItem()];
+
     setInvForm({
       invoiceNumber: inv.invoiceNumber || '',
       invoiceDate: inv.invoiceDate || today,
@@ -205,73 +270,75 @@ export default function SalesModule({
       subtotal: Number(inv.subtotal || 0),
       discount: Number(inv.discount || 0),
       ppnRate: Number(inv.ppnRate ?? 11),
+      includeServiceFee: Boolean(inv.includeServiceFee),
       salesAccountCode: inv.salesAccountCode || '4-1001',
       tourCode: inv.tourCode || '',
       salesOrderId: inv.salesOrderId || '',
       bookingId: inv.bookingId || '',
       bankAccountId: inv.bankAccountId || '',
-      items: Array.isArray(inv.items) ? inv.items : []
+      items: normalizedItems
     });
     setIsInvoiceModalOpen(true);
   };
 
-  const handleAddProductItem = (prodId) => {
+  const handleSelectItemProduct = (idx, prodId) => {
     const prod = productList.find(p => p.id === prodId);
     if (!prod) return;
-    const price = Number(prod.sellingPrice || prod.purchasePrice || 0);
-    const newItem = {
-      productId: prod.id,
-      code: prod.code || '-',
-      description: prod.name || '',
-      qty: 1,
-      unit: prod.unit || 'Unit',
-      unitPrice: price,
-      discount: 0,
-      amount: price
-    };
-    const nextItems = [...(invForm.items || []), newItem];
-    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 1) * Number(it.unitPrice || 0), 0);
-    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
-    setInvForm(prev => ({
-      ...prev,
-      items: nextItems,
-      subtotal: nextSub,
-      discount: nextDisc,
-      title: prev.title || newItem.description,
-      salesAccountCode: prod.salesAccountCode || prev.salesAccountCode
-    }));
+    setInvForm(prev => {
+      const nextItems = (prev.items || []).map((it, i) => {
+        if (i !== idx) return it;
+        const qty = Number(it.qty || 1);
+        const unitPrice = Number(prod.sellingPrice || prod.purchasePrice || it.unitPrice || 0);
+        const feePct = Number(it.feePercent || 0);
+        const baseLine = qty * unitPrice;
+        const serviceFee = Math.round((baseLine * feePct) / 100);
+        return {
+          ...it,
+          productId: prod.id,
+          code: prod.code || '-',
+          description: it.description?.trim() ? it.description : (prod.name || ''),
+          unit: prod.unit || it.unit || 'Unit',
+          unitPrice,
+          serviceFee,
+          amount: Math.max(0, baseLine + serviceFee),
+          salesAccountCode: prod.salesAccountCode || '4-1001'
+        };
+      });
+      return recomputeSalesFormFromItems(prev, nextItems);
+    });
   };
 
   const handleUpdateInvoiceItem = (idx, field, val) => {
-    const nextItems = (invForm.items || []).map((it, i) => {
-      if (i !== idx) return it;
-      const updated = { ...it, [field]: val };
-      const q = Number(updated.qty || 0);
-      const p = Number(updated.unitPrice || 0);
-      const d = Number(updated.discount || 0);
-      updated.amount = Math.max(0, q * p - d);
-      return updated;
+    setInvForm(prev => {
+      const nextItems = (prev.items || []).map((it, i) => {
+        if (i !== idx) return it;
+        const updated = { ...it, [field]: val };
+        const q = Math.max(0, Number(updated.qty || 0));
+        const p = Math.max(0, Number(updated.unitPrice || 0));
+        const baseLine = q * p;
+
+        if (field === 'serviceFee') {
+          const sf = Math.max(0, Number(val) || 0);
+          updated.serviceFee = sf;
+          updated.feePercent = baseLine > 0 ? Number(((sf / baseLine) * 100).toFixed(2)) : 0;
+        } else if (field === 'feePercent' || field === 'qty' || field === 'unitPrice') {
+          const pct = Math.max(0, Number(updated.feePercent || 0));
+          updated.serviceFee = Math.round((baseLine * pct) / 100);
+        }
+
+        updated.amount = Math.max(0, baseLine + Number(updated.serviceFee || 0));
+        return updated;
+      });
+      return recomputeSalesFormFromItems(prev, nextItems);
     });
-    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0);
-    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
-    setInvForm(prev => ({
-      ...prev,
-      items: nextItems,
-      subtotal: nextSub,
-      discount: nextDisc
-    }));
   };
 
   const handleRemoveInvoiceItem = (idx) => {
-    const nextItems = (invForm.items || []).filter((_, i) => i !== idx);
-    const nextSub = nextItems.reduce((s, it) => s + Number(it.qty || 0) * Number(it.unitPrice || 0), 0);
-    const nextDisc = nextItems.reduce((s, it) => s + Number(it.discount || 0), 0);
-    setInvForm(prev => ({
-      ...prev,
-      items: nextItems,
-      subtotal: nextItems.length > 0 ? nextSub : prev.subtotal,
-      discount: nextItems.length > 0 ? nextDisc : prev.discount
-    }));
+    setInvForm(prev => {
+      const nextItems = (prev.items || []).filter((_, i) => i !== idx);
+      const safeItems = nextItems.length > 0 ? nextItems : [createEmptySalesItem()];
+      return recomputeSalesFormFromItems(prev, safeItems);
+    });
   };
 
   const handleSaveInvoice = async (postNow) => {
@@ -297,13 +364,14 @@ export default function SalesModule({
             subtotal: Number(invForm.subtotal),
             discount: Number(invForm.discount),
             ppnRate: Number(invForm.ppnRate),
+            includeServiceFee: Boolean(invForm.includeServiceFee),
             dpp: invDpp,
             ppnAmount: invPpn,
             totalAmount: invTotal,
             salesAccountCode: invForm.salesAccountCode,
             items: invForm.items
           }
-        : { ...invForm, dpp: invDpp, ppnAmount: invPpn, totalAmount: invTotal };
+        : { ...invForm, includeServiceFee: Boolean(invForm.includeServiceFee), dpp: invDpp, ppnAmount: invPpn, totalAmount: invTotal };
 
       const payload = {
         ...baseData,
@@ -705,8 +773,8 @@ export default function SalesModule({
 
       {/* Modal Buat / Edit Faktur Penjualan */}
       {isInvoiceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-3">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full border border-slate-200 overflow-hidden max-h-[94vh] flex flex-col">
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold">
                 {editingInvoice ? `Edit Faktur Penjualan (${editingInvoice.invoiceNumber})` : 'Buat Faktur Penjualan Baru'}
@@ -791,72 +859,214 @@ export default function SalesModule({
                 <input type="text" value={invForm.title} onChange={(e) => setInvForm({ ...invForm, title: e.target.value })} placeholder="Contoh: Jasa Implementasi Sistem ERP Q4" className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
               </div>
 
-              {/* Rincian Item Produk & Jasa (Opsional Multi-Baris) */}
-              {true && (
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-slate-700">Rincian Item Penjualan ({(invForm.items || []).length} baris)</span>
-                    <div className="flex items-center gap-2">
-                      {productList.length > 0 && (
-                        <select
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value) handleAddProductItem(e.target.value);
-                          }}
-                          className="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-semibold"
-                        >
-                          <option value="">+ Tambah dari Produk/Jasa...</option>
-                          {productList.map(p => (
-                            <option key={p.id} value={p.id}>{p.code} - {p.name}</option>
-                          ))}
-                        </select>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setInvForm(prev => ({
-                            ...prev,
-                            items: [...(prev.items || []), { code: '-', description: '', qty: 1, unit: 'Paket', unitPrice: 0, discount: 0, amount: 0 }]
-                          }))
-                        }
-                        className="px-2.5 py-1 bg-slate-800 text-white rounded-lg text-[11px] font-bold hover:bg-slate-900"
-                      >
-                        + Baris Manual
-                      </button>
+              {/* Rincian Multi-Produk & Service Fee (COA Pendapatan Otomatis dari Master Produk & Jasa) */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-bold text-slate-800 uppercase tracking-wide text-[11px]">
+                      Rincian Produk / Jasa Penjualan ({(invForm.items || []).length} baris)
+                    </span>
+                    <div className="text-[10px] text-slate-500">
+                      Pilih produk dari <strong>Master Produk &amp; Jasa</strong> agar akun COA Pendapatan (Kredit) terhubung otomatis sesuai pengaturan &quot;Saya jual produk ini&quot;.
                     </div>
                   </div>
-                  {(invForm.items || []).length > 0 && (
-                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                      {invForm.items.map((it, idx) => (
-                        <div key={idx} className="grid grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded-lg border border-slate-200">
-                          <input type="text" placeholder="Kode" value={it.code} onChange={(e) => handleUpdateInvoiceItem(idx, 'code', e.target.value)} className="col-span-2 px-2 py-1 border rounded font-mono text-[11px]" />
-                          <input type="text" placeholder="Deskripsi" value={it.description} onChange={(e) => handleUpdateInvoiceItem(idx, 'description', e.target.value)} className="col-span-4 px-2 py-1 border rounded text-[11px]" />
-                          <input type="number" placeholder="Qty" value={it.qty} onChange={(e) => handleUpdateInvoiceItem(idx, 'qty', e.target.value)} className="col-span-1 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
-                          <input type="number" placeholder="Harga" value={it.unitPrice} onChange={(e) => handleUpdateInvoiceItem(idx, 'unitPrice', e.target.value)} className="col-span-2 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
-                          <input type="number" placeholder="Disc" value={it.discount} onChange={(e) => handleUpdateInvoiceItem(idx, 'discount', e.target.value)} className="col-span-2 px-1.5 py-1 border rounded text-right font-mono text-[11px]" />
-                          <button type="button" onClick={() => handleRemoveInvoiceItem(idx)} className="col-span-1 text-rose-600 hover:bg-rose-50 p-1 rounded text-center font-bold">×</button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInvForm(prev => ({
+                        ...prev,
+                        items: [...(prev.items || []), createEmptySalesItem()]
+                      }))
+                    }
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Tambah Baris Produk
+                  </button>
                 </div>
-              )}
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Akun Pendapatan (Kredit)</label>
-                <SearchableSelect
-                  options={revenueAccounts.map(c => ({ value: c.code, label: `${c.code} - ${c.name}` }))}
-                  value={invForm.salesAccountCode}
-                  onChange={(val) => setInvForm({ ...invForm, salesAccountCode: val })}
-                />
+
+                {/* 1 Ceklis Global mewakili semua baris: Harga sudah termasuk Service Fee */}
+                <label className="flex items-center gap-2.5 px-3 py-2 bg-indigo-50/80 border border-indigo-200 rounded-lg cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(invForm.includeServiceFee)}
+                    onChange={(e) => setInvForm(prev => ({ ...prev, includeServiceFee: e.target.checked }))}
+                    className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
+                  />
+                  <div className="text-[11px]">
+                    <span className="font-bold text-indigo-900">Harga sudah termasuk Service Fee</span>
+                    <span className="text-indigo-700 ml-1.5">
+                      — Jika dicentang, Service Fee tetap diperhitungkan di sistem dan digabung otomatis ke harga satuan pada tampilan Invoice (kolom Fee tidak ditampilkan terpisah ke klien).
+                    </span>
+                  </div>
+                </label>
+
+                <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 text-[10px] font-bold uppercase">
+                        <th className="py-2 px-2.5 min-w-[180px]">Pilih Produk *</th>
+                        <th className="py-2 px-2.5 min-w-[170px]">Deskripsi</th>
+                        <th className="py-2 px-2 w-16 text-center">Qty</th>
+                        <th className="py-2 px-2 w-20 text-center">Unit</th>
+                        <th className="py-2 px-2 w-28 text-right">Amount</th>
+                        <th className="py-2 px-2 w-20 text-center">Fee %</th>
+                        <th className="py-2 px-2 w-28 text-right">Service Fee</th>
+                        <th className="py-2 px-2.5 w-32 text-right">Total Amount</th>
+                        <th className="py-2 px-1.5 w-8"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(invForm.items || []).map((it, idx) => {
+                        const baseLine = Number(it.qty || 0) * Number(it.unitPrice || 0);
+                        const allInUnit = Number(it.qty || 0) > 0 ? Math.round((baseLine + Number(it.serviceFee || 0)) / Number(it.qty || 1)) : 0;
+                        return (
+                          <tr key={it.id || idx} className="align-top">
+                            <td className="py-2 px-2">
+                              <SearchableSelect
+                                value={it.productId || ''}
+                                onChange={(val) => handleSelectItemProduct(idx, val)}
+                                options={sellableProducts.map(p => ({
+                                  value: p.id,
+                                  label: p.name,
+                                  code: p.code,
+                                  subtitle: `COA Jual: ${p.salesAccountCode || '4-1001'}`,
+                                  extraSearch: `${p.category || ''} ${p.salesAccountCode || ''}`
+                                }))}
+                                placeholder="Pilih Produk..."
+                                searchPlaceholder="Cari Visa, Tiket, Hotel..."
+                                size="sm"
+                                renderSelected={(opt) => opt ? (
+                                  <div className="flex items-center gap-1 truncate">
+                                    {opt.code && (
+                                      <span className="font-mono font-bold text-[10px] bg-slate-100 text-slate-700 px-1 py-0.5 rounded border border-slate-200 flex-shrink-0">
+                                        {opt.code}
+                                      </span>
+                                    )}
+                                    <span className="font-semibold text-slate-800 truncate">{opt.label}</span>
+                                  </div>
+                                ) : null}
+                              />
+                              {it.salesAccountCode && (
+                                <div className="text-[9px] font-mono text-emerald-700 mt-0.5 truncate">
+                                  COA: {it.salesAccountCode}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-2">
+                              <input
+                                type="text"
+                                placeholder="Isi deskripsi sendiri..."
+                                value={it.description}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'description', e.target.value)}
+                                className="w-full px-2 py-1.5 border border-slate-300 rounded-md text-xs"
+                              />
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <input
+                                type="number"
+                                min="1"
+                                value={it.qty}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'qty', Number(e.target.value) || 0)}
+                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center font-mono font-bold text-xs"
+                              />
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <input
+                                type="text"
+                                value={it.unit}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'unit', e.target.value)}
+                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center text-xs"
+                              />
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={formatThousandId(it.unitPrice)}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'unitPrice', parseDigitsOnly(e.target.value))}
+                                className="w-full px-2 py-1.5 border border-slate-300 rounded-md text-right font-mono font-bold text-xs"
+                              />
+                              {invForm.includeServiceFee && Number(it.serviceFee || 0) > 0 && (
+                                <div className="text-[9px] text-indigo-700 font-mono text-right mt-0.5">
+                                  Inv: {formatThousandId(allInUnit)}/u
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={it.feePercent}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'feePercent', Number(e.target.value) || 0)}
+                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center font-mono font-semibold text-xs"
+                              />
+                            </td>
+                            <td className="py-2 px-1.5">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={formatThousandId(it.serviceFee)}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) => handleUpdateInvoiceItem(idx, 'serviceFee', parseDigitsOnly(e.target.value))}
+                                className="w-full px-2 py-1.5 border border-slate-300 rounded-md text-right font-mono font-semibold text-xs text-indigo-800"
+                              />
+                            </td>
+                            <td className="py-2 px-2.5 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap pt-2.5">
+                              {formatRupiah(it.amount)}
+                            </td>
+                            <td className="py-2 px-1.5 text-center pt-2">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveInvoiceItem(idx)}
+                                className="text-slate-400 hover:text-rose-600 p-1 rounded cursor-pointer"
+                                title="Hapus Baris"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Info Koneksi Akun COA Pendapatan Otomatis dari Master Produk */}
+                <div className="px-3 py-2 bg-emerald-50/70 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold">Koneksi Akun COA Pendapatan (Kredit — Otomatis dari Master Produk):</span>
+                  <span className="font-mono font-bold">
+                    {Array.from(
+                      new Set((invForm.items || []).map(it => it.salesAccountCode).filter(Boolean))
+                    ).map(code => {
+                      const acc = coaList.find(c => c.code === code);
+                      return acc ? `${code} (${acc.name})` : code;
+                    }).join(' · ') || 'Pilih produk untuk menentukan akun COA Pendapatan'}
+                  </span>
+                </div>
               </div>
+
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Subtotal (Rp) *</label>
-                  <input type="number" value={invForm.subtotal} onChange={(e) => setInvForm({ ...invForm, subtotal: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono" />
+                  <input
+                    type="text"
+                    readOnly
+                    value={formatThousandId(invForm.subtotal)}
+                    className="w-full px-3 py-2 bg-slate-100 border border-slate-300 rounded-lg font-mono font-bold text-right text-slate-800"
+                  />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Diskon (Rp)</label>
-                  <input type="number" value={invForm.discount} onChange={(e) => setInvForm({ ...invForm, discount: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={formatThousandId(invForm.discount)}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setInvForm({ ...invForm, discount: parseDigitsOnly(e.target.value) })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold text-right"
+                  />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">PPN (%)</label>

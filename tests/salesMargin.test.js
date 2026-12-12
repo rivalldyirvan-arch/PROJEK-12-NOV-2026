@@ -1,7 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+
+const store = new Map();
+if (!globalThis.localStorage) {
+  globalThis.localStorage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+    removeItem: (k) => store.delete(k),
+    clear: () => store.clear()
+  };
+}
+
 import { INITIAL_COA } from '../src/lib/initialData.js';
 import { buildSalesMarginReport } from '../src/lib/salesMarginService.js';
+import { normalizeInvoiceItems } from '../src/lib/invoiceTemplateService.js';
+import { saveSalesInvoice, fetchJournalEntries } from '../src/lib/databaseService.js';
 
 describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Item Allocation)', () => {
   it('1. 1 PR -> 1 Invoice: contoh user INV-0021 Rp 1.500.000 - Rp 1.000.000 = Margin Rp 500.000 (33,33%)', () => {
@@ -145,5 +158,65 @@ describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Ite
     const noCost = buildSalesMarginReport({ salesInvoices: invoices, purchaseRequests: prs, coaList: INITIAL_COA, marginMode: 'no_cost' });
     assert.equal(noCost.rows.length, 1);
     assert.equal(noCost.rows[0].invoiceNumber, 'INV-0026');
+  });
+
+  it('3. Faktur Penjualan Multi-Produk (Service Fee + Ceklis Include Fee) otomatis menjurnal ke COA Penjualan per produk', async () => {
+    globalThis.localStorage.clear();
+    const multiInv = {
+      invoiceNumber: 'INV-MULTI-001',
+      invoiceDate: '2026-12-13',
+      customerName: 'PT Global Travelindo',
+      title: 'Pengurusan Visa & Tiket Pesawat',
+      includeServiceFee: true,
+      subtotal: 3200000, // Visa: 2 × 1.000.000 + Fee 10% (200.000) = 2.200.000; Tiket: 1 × 1.000.000 = 1.000.000
+      discount: 0,
+      ppnRate: 0,
+      ppnAmount: 0,
+      items: [
+        {
+          productId: 'p-visa',
+          code: 'PRD-VISA',
+          description: 'Visa Schengen 2 Pax',
+          qty: 2,
+          unit: 'Pax',
+          unitPrice: 1000000,
+          feePercent: 10,
+          serviceFee: 200000,
+          amount: 2200000,
+          salesAccountCode: '4-1007'
+        },
+        {
+          productId: 'p-tiket',
+          code: 'PRD-TKT',
+          description: 'Tiket CGK-AMS',
+          qty: 1,
+          unit: 'Tiket',
+          unitPrice: 1000000,
+          feePercent: 0,
+          serviceFee: 0,
+          amount: 1000000,
+          salesAccountCode: '4-1001'
+        }
+      ]
+    };
+
+    // Verifikasi tampilan Invoice saat ceklis Include Service Fee aktif vs nonaktif
+    const itemsInclude = normalizeInvoiceItems(multiInv);
+    assert.equal(itemsInclude[0].displayUnitPrice, 1100000, 'Harga satuan tampilan invoice harus all-in (1.000.000 + 100.000/pax)');
+    assert.equal(itemsInclude[0].amount, 2200000);
+
+    const itemsExclude = normalizeInvoiceItems({ ...multiInv, includeServiceFee: false });
+    assert.equal(itemsExclude[0].displayUnitPrice, 1000000, 'Saat tidak dicentang, harga satuan tampil terpisah dari Service Fee');
+    assert.equal(itemsExclude[0].serviceFee, 200000);
+
+    // Verifikasi jurnal otomatis terpecah ke COA 4-1007 (Visa) dan 4-1001 (Tiket) & seimbang
+    await saveSalesInvoice(multiInv, { postNow: true, coaList: INITIAL_COA });
+    const journals = await fetchJournalEntries();
+    const j = journals.find(x => x.referenceNo === 'INV-MULTI-001');
+    assert.ok(j, 'Jurnal penjualan wajib terbentuk');
+    assert.equal(j.totalDebit, 3200000);
+    assert.equal(j.totalCredit, 3200000);
+    assert.equal(j.lines.find(l => l.accountCode === '4-1007')?.credit, 2200000);
+    assert.equal(j.lines.find(l => l.accountCode === '4-1001')?.credit, 1000000);
   });
 });

@@ -3623,13 +3623,56 @@ export async function saveSalesInvoice(inv, options = {}) {
       });
     }
 
-    lines.push({
-      accountCode: salesCode,
-      accountName: getName(salesCode, 'Pendapatan Jasa & Proyek'),
-      description: `Pendapatan ${newInv.title}`,
-      debit: 0,
-      credit: subtotal
-    });
+    // Kredit Pendapatan: pecah otomatis per akun COA Penjualan dari Master Produk pada tiap baris item
+    const activeSalesItems = (newInv.items || [])
+      .map(it => {
+        const q = Number(it.qty || 1);
+        const p = Number(it.unitPrice ?? it.price ?? 0);
+        const fee = Number(it.serviceFee || 0);
+        const gross = it.amount !== undefined ? (Number(it.amount) + Number(it.discount || 0)) : (q * p + fee);
+        return {
+          accountCode: it.salesAccountCode || salesCode,
+          description: it.description || newInv.title,
+          gross: Math.max(0, gross)
+        };
+      })
+      .filter(it => it.gross > 0);
+
+    if (activeSalesItems.length > 0 && subtotal > 0) {
+      const groupedByCoa = new Map();
+      const rawSum = activeSalesItems.reduce((s, it) => s + it.gross, 0);
+      const ratio = rawSum > 0 ? subtotal / rawSum : 1;
+      let allocated = 0;
+
+      activeSalesItems.forEach((it, idx) => {
+        const isLast = idx === activeSalesItems.length - 1;
+        const amt = isLast ? Math.max(0, subtotal - allocated) : Math.round(it.gross * ratio);
+        allocated += amt;
+        if (amt <= 0) return;
+        const prev = groupedByCoa.get(it.accountCode) || { amount: 0, descs: [] };
+        prev.amount += amt;
+        if (it.description && !prev.descs.includes(it.description)) prev.descs.push(it.description);
+        groupedByCoa.set(it.accountCode, prev);
+      });
+
+      for (const [accCode, info] of groupedByCoa.entries()) {
+        lines.push({
+          accountCode: accCode,
+          accountName: getName(accCode, 'Pendapatan Jasa & Proyek'),
+          description: `Pendapatan ${info.descs.join(', ') || newInv.title}`,
+          debit: 0,
+          credit: info.amount
+        });
+      }
+    } else {
+      lines.push({
+        accountCode: salesCode,
+        accountName: getName(salesCode, 'Pendapatan Jasa & Proyek'),
+        description: `Pendapatan ${newInv.title}`,
+        debit: 0,
+        credit: subtotal
+      });
+    }
 
     if (ppnAmount > 0) {
       lines.push({
