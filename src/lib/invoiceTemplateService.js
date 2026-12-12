@@ -166,25 +166,97 @@ export function computeInvoiceDisplayStatus(inv, todayStr = new Date().toISOStri
 }
 
 /**
+ * Hitung rincian baris Faktur Penjualan (Exclude vs Include Service Fee / Gross-Up Back-Calculate).
+ *
+ * - includeServiceFee = false:
+ *     baseAmount  = qty * unitPrice
+ *     serviceFee  = round(baseAmount * feePercent / 100) (atau nominal manual)
+ *     totalAmount = baseAmount + serviceFee
+ *
+ * - includeServiceFee = true (Harga sudah termasuk Service Fee / Back-Calculate):
+ *     totalAmount  = qty * unitPrice  (contoh: 3.500.000)
+ *     netTotal     = round(totalAmount / (1 + feePercent / 100))  (contoh: 3.431.373 untuk 2%)
+ *     serviceFee   = totalAmount - netTotal  (contoh: 68.627)
+ *     netUnitPrice = qty > 0 ? round(netTotal / qty) : 0
+ */
+export function computeSalesLineAmounts({
+  qty = 1,
+  unitPrice = 0,
+  feePercent = 0,
+  serviceFee = 0,
+  discount = 0,
+  includeServiceFee = false,
+  manualServiceFee = false
+} = {}) {
+  const q = Math.max(0, Number(qty) || 0);
+  const inputPrice = Math.max(0, Number(unitPrice) || 0);
+  const disc = Math.max(0, Number(discount) || 0);
+  const pct = Math.max(0, Number(feePercent) || 0);
+  const grossBase = q * inputPrice;
+
+  if (includeServiceFee) {
+    const netTotal = pct > 0 ? Math.round(grossBase / (1 + pct / 100)) : grossBase;
+    const calcFee = Math.max(0, grossBase - netTotal);
+    const netUnitPrice = q > 0 ? Math.round(netTotal / q) : 0;
+    const totalAmount = Math.max(0, grossBase - disc);
+    return {
+      qty: q,
+      unitPrice: inputPrice,
+      netUnitPrice,
+      netTotal,
+      feePercent: pct,
+      serviceFee: calcFee,
+      discount: disc,
+      amount: totalAmount
+    };
+  }
+
+  let calcFee = Math.round((grossBase * pct) / 100);
+  let effPct = pct;
+  if (manualServiceFee) {
+    calcFee = Math.max(0, Number(serviceFee) || 0);
+    effPct = grossBase > 0 ? Number(((calcFee / grossBase) * 100).toFixed(2)) : 0;
+  }
+  const totalAmount = Math.max(0, grossBase + calcFee - disc);
+  return {
+    qty: q,
+    unitPrice: inputPrice,
+    netUnitPrice: inputPrice,
+    netTotal: grossBase,
+    feePercent: effPct,
+    serviceFee: calcFee,
+    discount: disc,
+    amount: totalAmount
+  };
+}
+
+/**
  * Normalisasi baris item invoice agar mendukung baik multi-item maupun faktur single-line lama.
  */
 export function normalizeInvoiceItems(inv) {
+  const includeFee = Boolean(inv?.includeServiceFee);
   if (Array.isArray(inv?.items) && inv.items.length > 0) {
     return inv.items.map((item, idx) => {
       const qty = Number(item.qty || 1);
       const unitPrice = Number(item.unitPrice ?? item.price ?? 0);
       const feePercent = Number(item.feePercent || 0);
-      const serviceFee = Number(item.serviceFee || 0);
+      const rawServiceFee = Number(item.serviceFee || 0);
       const discount = Number(item.discount || 0);
-      const baseLine = qty * unitPrice;
-      const lineTotal = item.amount !== undefined
-        ? Number(item.amount)
-        : Math.max(0, baseLine + serviceFee - discount);
-      const includeFee = Boolean(inv?.includeServiceFee);
-      // Jika ceklis "Harga sudah termasuk Service Fee" aktif, gabungkan serviceFee ke harga satuan tampilan invoice
-      const displayUnitPrice = includeFee && qty > 0
-        ? Math.round((baseLine + serviceFee) / qty)
-        : unitPrice;
+
+      const calc = computeSalesLineAmounts({
+        qty,
+        unitPrice,
+        feePercent,
+        serviceFee: rawServiceFee,
+        discount,
+        includeServiceFee: includeFee,
+        manualServiceFee: !includeFee && rawServiceFee > 0 && feePercent === 0
+      });
+
+      const lineTotal = item.amount !== undefined ? Number(item.amount) : calc.amount;
+      const netUnitPrice = item.netUnitPrice !== undefined ? Number(item.netUnitPrice) : calc.netUnitPrice;
+      const serviceFee = item.serviceFee !== undefined ? Number(item.serviceFee) : calc.serviceFee;
+
       return {
         no: idx + 1,
         productId: item.productId || '',
@@ -193,7 +265,8 @@ export function normalizeInvoiceItems(inv) {
         qty,
         unit: item.unit || 'Paket',
         unitPrice,
-        displayUnitPrice,
+        netUnitPrice,
+        displayUnitPrice: includeFee ? netUnitPrice : unitPrice,
         feePercent,
         serviceFee,
         discount,

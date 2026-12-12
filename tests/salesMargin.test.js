@@ -13,7 +13,7 @@ if (!globalThis.localStorage) {
 
 import { INITIAL_COA } from '../src/lib/initialData.js';
 import { buildSalesMarginReport } from '../src/lib/salesMarginService.js';
-import { normalizeInvoiceItems } from '../src/lib/invoiceTemplateService.js';
+import { normalizeInvoiceItems, computeSalesLineAmounts } from '../src/lib/invoiceTemplateService.js';
 import { saveSalesInvoice, fetchJournalEntries } from '../src/lib/databaseService.js';
 
 describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Item Allocation)', () => {
@@ -160,15 +160,39 @@ describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Ite
     assert.equal(noCost.rows[0].invoiceNumber, 'INV-0026');
   });
 
-  it('3. Faktur Penjualan Multi-Produk (Service Fee + Ceklis Include Fee) otomatis menjurnal ke COA Penjualan per produk', async () => {
+  it('3. Faktur Penjualan Multi-Produk (Gross-Up Include Service Fee: 3.500.000 / 2% -> 3.431.373 + 68.627) & jurnal multi-COA', async () => {
     globalThis.localStorage.clear();
+
+    // Contoh tepat dari user: Harga jual 3.500.000 sudah termasuk Service Fee 2%
+    const grossUp = computeSalesLineAmounts({
+      qty: 1,
+      unitPrice: 3500000,
+      feePercent: 2,
+      includeServiceFee: true
+    });
+    assert.equal(grossUp.netUnitPrice, 3431373, 'Net Amount harus 3.431.373');
+    assert.equal(grossUp.feePercent, 2);
+    assert.equal(grossUp.serviceFee, 68627, 'Amount Fee harus 68.627');
+    assert.equal(grossUp.amount, 3500000, 'Total Amount harus tetap 3.500.000');
+
+    // Bandingkan dengan mode Exclude Service Fee (tidak dicentang)
+    const excludeFee = computeSalesLineAmounts({
+      qty: 1,
+      unitPrice: 3500000,
+      feePercent: 2,
+      includeServiceFee: false
+    });
+    assert.equal(excludeFee.netUnitPrice, 3500000);
+    assert.equal(excludeFee.serviceFee, 70000);
+    assert.equal(excludeFee.amount, 3570000);
+
     const multiInv = {
       invoiceNumber: 'INV-MULTI-001',
       invoiceDate: '2026-12-13',
       customerName: 'PT Global Travelindo',
       title: 'Pengurusan Visa & Tiket Pesawat',
       includeServiceFee: true,
-      subtotal: 3200000, // Visa: 2 × 1.000.000 + Fee 10% (200.000) = 2.200.000; Tiket: 1 × 1.000.000 = 1.000.000
+      subtotal: 4500000, // Visa gross-up 3.500.000 + Tiket 1.000.000
       discount: 0,
       ppnRate: 0,
       ppnAmount: 0,
@@ -176,13 +200,14 @@ describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Ite
         {
           productId: 'p-visa',
           code: 'PRD-VISA',
-          description: 'Visa Schengen 2 Pax',
-          qty: 2,
+          description: 'Visa Schengen',
+          qty: 1,
           unit: 'Pax',
-          unitPrice: 1000000,
-          feePercent: 10,
-          serviceFee: 200000,
-          amount: 2200000,
+          unitPrice: 3500000,
+          netUnitPrice: grossUp.netUnitPrice,
+          feePercent: 2,
+          serviceFee: grossUp.serviceFee,
+          amount: 3500000,
           salesAccountCode: '4-1007'
         },
         {
@@ -192,31 +217,29 @@ describe('Laporan Penjualan & Margin Retail/FIT (1-to-1, N-to-1, 1-to-N Line-Ite
           qty: 1,
           unit: 'Tiket',
           unitPrice: 1000000,
-          feePercent: 0,
-          serviceFee: 0,
+          netUnitPrice: 980392,
+          feePercent: 2,
+          serviceFee: 19608,
           amount: 1000000,
           salesAccountCode: '4-1001'
         }
       ]
     };
 
-    // Verifikasi tampilan Invoice saat ceklis Include Service Fee aktif vs nonaktif
-    const itemsInclude = normalizeInvoiceItems(multiInv);
-    assert.equal(itemsInclude[0].displayUnitPrice, 1100000, 'Harga satuan tampilan invoice harus all-in (1.000.000 + 100.000/pax)');
-    assert.equal(itemsInclude[0].amount, 2200000);
-
-    const itemsExclude = normalizeInvoiceItems({ ...multiInv, includeServiceFee: false });
-    assert.equal(itemsExclude[0].displayUnitPrice, 1000000, 'Saat tidak dicentang, harga satuan tampil terpisah dari Service Fee');
-    assert.equal(itemsExclude[0].serviceFee, 200000);
+    // Verifikasi tampilan Invoice (normalizeInvoiceItems) menampilkan Amount 3.431.373, Fee 2%, Service Fee 68.627, Total 3.500.000
+    const normalized = normalizeInvoiceItems(multiInv);
+    assert.equal(normalized[0].displayUnitPrice, 3431373);
+    assert.equal(normalized[0].serviceFee, 68627);
+    assert.equal(normalized[0].amount, 3500000);
 
     // Verifikasi jurnal otomatis terpecah ke COA 4-1007 (Visa) dan 4-1001 (Tiket) & seimbang
     await saveSalesInvoice(multiInv, { postNow: true, coaList: INITIAL_COA });
     const journals = await fetchJournalEntries();
     const j = journals.find(x => x.referenceNo === 'INV-MULTI-001');
     assert.ok(j, 'Jurnal penjualan wajib terbentuk');
-    assert.equal(j.totalDebit, 3200000);
-    assert.equal(j.totalCredit, 3200000);
-    assert.equal(j.lines.find(l => l.accountCode === '4-1007')?.credit, 2200000);
+    assert.equal(j.totalDebit, 4500000);
+    assert.equal(j.totalCredit, 4500000);
+    assert.equal(j.lines.find(l => l.accountCode === '4-1007')?.credit, 3500000);
     assert.equal(j.lines.find(l => l.accountCode === '4-1001')?.credit, 1000000);
   });
 });

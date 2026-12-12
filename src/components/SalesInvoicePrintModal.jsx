@@ -380,8 +380,9 @@ export default function SalesInvoicePrintModal({
               {/* 4. TABEL RINCIAN PENJUALAN */}
               {(() => {
                 const includeFee = Boolean(invoice.includeServiceFee);
-                const hasServiceFee = items.some(it => Number(it.serviceFee || 0) > 0);
-                const showFeeCols = hasServiceFee && !includeFee;
+                const hasServiceFee = items.some(it => Number(it.serviceFee || 0) > 0 || Number(it.feePercent || 0) > 0);
+                // Tampilkan kolom Fee % dan Service Fee baik pada mode biasa maupun Gross-Up Include Service Fee
+                const showFeeCols = hasServiceFee;
                 return (
                   <div className="space-y-1">
                     <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -414,7 +415,7 @@ export default function SalesInvoicePrintModal({
                               <td className="py-2.5 px-3 text-right font-mono">{it.qty}</td>
                               {showCols.unit && <td className="py-2.5 px-3 text-center text-slate-600">{it.unit}</td>}
                               <td className="py-2.5 px-3 text-right font-mono">
-                                {formatRupiah(includeFee ? (it.displayUnitPrice ?? it.unitPrice) : it.unitPrice)}
+                                {formatRupiah(includeFee ? (it.netUnitPrice ?? it.displayUnitPrice ?? it.unitPrice) : it.unitPrice)}
                               </td>
                               {showFeeCols && (
                                 <td className="py-2.5 px-2 text-center font-mono text-slate-600">
@@ -437,7 +438,7 @@ export default function SalesInvoicePrintModal({
                     </div>
                     {includeFee && hasServiceFee && (
                       <div className="text-[10px] text-slate-500 italic px-1">
-                        * Harga satuan (Amount) yang tertera sudah termasuk Service Fee.
+                        * Total Amount sudah termasuk Service Fee (Amount &amp; Service Fee dihitung otomatis dengan metode gross-up).
                       </div>
                     )}
                   </div>

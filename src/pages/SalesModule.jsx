@@ -33,7 +33,8 @@ import {
 import {
   loadInvoiceTemplateSettings,
   computeInvoiceDisplayStatus,
-  buildInvoiceSnapshot
+  buildInvoiceSnapshot,
+  computeSalesLineAmounts
 } from '../lib/invoiceTemplateService';
 
 export default function SalesModule({
@@ -281,17 +282,46 @@ export default function SalesModule({
     setIsInvoiceModalOpen(true);
   };
 
+  const handleToggleIncludeServiceFee = (checked) => {
+    setInvForm(prev => {
+      const nextItems = (prev.items || []).map(it => {
+        const calc = computeSalesLineAmounts({
+          qty: it.qty,
+          unitPrice: it.unitPrice,
+          feePercent: it.feePercent,
+          serviceFee: it.serviceFee,
+          discount: it.discount,
+          includeServiceFee: checked
+        });
+        return {
+          ...it,
+          netUnitPrice: calc.netUnitPrice,
+          feePercent: calc.feePercent,
+          serviceFee: calc.serviceFee,
+          amount: calc.amount
+        };
+      });
+      return {
+        ...recomputeSalesFormFromItems(prev, nextItems),
+        includeServiceFee: checked
+      };
+    });
+  };
+
   const handleSelectItemProduct = (idx, prodId) => {
     const prod = productList.find(p => p.id === prodId);
     if (!prod) return;
     setInvForm(prev => {
       const nextItems = (prev.items || []).map((it, i) => {
         if (i !== idx) return it;
-        const qty = Number(it.qty || 1);
         const unitPrice = Number(prod.sellingPrice || prod.purchasePrice || it.unitPrice || 0);
-        const feePct = Number(it.feePercent || 0);
-        const baseLine = qty * unitPrice;
-        const serviceFee = Math.round((baseLine * feePct) / 100);
+        const calc = computeSalesLineAmounts({
+          qty: it.qty || 1,
+          unitPrice,
+          feePercent: it.feePercent || 0,
+          discount: it.discount || 0,
+          includeServiceFee: Boolean(prev.includeServiceFee)
+        });
         return {
           ...it,
           productId: prod.id,
@@ -299,8 +329,9 @@ export default function SalesModule({
           description: it.description?.trim() ? it.description : (prod.name || ''),
           unit: prod.unit || it.unit || 'Unit',
           unitPrice,
-          serviceFee,
-          amount: Math.max(0, baseLine + serviceFee),
+          netUnitPrice: calc.netUnitPrice,
+          serviceFee: calc.serviceFee,
+          amount: calc.amount,
           salesAccountCode: prod.salesAccountCode || '4-1001'
         };
       });
@@ -310,24 +341,26 @@ export default function SalesModule({
 
   const handleUpdateInvoiceItem = (idx, field, val) => {
     setInvForm(prev => {
+      const includeFee = Boolean(prev.includeServiceFee);
       const nextItems = (prev.items || []).map((it, i) => {
         if (i !== idx) return it;
         const updated = { ...it, [field]: val };
-        const q = Math.max(0, Number(updated.qty || 0));
-        const p = Math.max(0, Number(updated.unitPrice || 0));
-        const baseLine = q * p;
-
-        if (field === 'serviceFee') {
-          const sf = Math.max(0, Number(val) || 0);
-          updated.serviceFee = sf;
-          updated.feePercent = baseLine > 0 ? Number(((sf / baseLine) * 100).toFixed(2)) : 0;
-        } else if (field === 'feePercent' || field === 'qty' || field === 'unitPrice') {
-          const pct = Math.max(0, Number(updated.feePercent || 0));
-          updated.serviceFee = Math.round((baseLine * pct) / 100);
-        }
-
-        updated.amount = Math.max(0, baseLine + Number(updated.serviceFee || 0));
-        return updated;
+        const calc = computeSalesLineAmounts({
+          qty: updated.qty,
+          unitPrice: updated.unitPrice,
+          feePercent: updated.feePercent,
+          serviceFee: updated.serviceFee,
+          discount: updated.discount,
+          includeServiceFee: includeFee,
+          manualServiceFee: !includeFee && field === 'serviceFee'
+        });
+        return {
+          ...updated,
+          netUnitPrice: calc.netUnitPrice,
+          feePercent: calc.feePercent,
+          serviceFee: calc.serviceFee,
+          amount: calc.amount
+        };
       });
       return recomputeSalesFormFromItems(prev, nextItems);
     });
@@ -345,6 +378,13 @@ export default function SalesModule({
     if (!invForm.customerName.trim() || !invForm.title.trim() || Number(invForm.subtotal) <= 0) {
       alert('Pelanggan, judul/keperluan penjualan, dan nominal subtotal wajib diisi.');
       return;
+    }
+    if (invForm.includeServiceFee) {
+      const missingFeeItem = (invForm.items || []).find(it => Number(it.unitPrice || 0) > 0 && Number(it.feePercent || 0) <= 0);
+      if (missingFeeItem) {
+        alert('Opsi "Harga sudah termasuk Service Fee" aktif: kolom Fee % wajib diisi (> 0%) pada setiap baris item agar perhitungan gross-up (Net Amount & Service Fee) otomatis terbentuk.');
+        return;
+      }
     }
     const duplicate = salesInvoices.find(
       s => s.invoiceNumber?.trim().toLowerCase() === invForm.invoiceNumber.trim().toLowerCase() && s.id !== editingInvoice?.id
@@ -884,18 +924,18 @@ export default function SalesModule({
                   </button>
                 </div>
 
-                {/* 1 Ceklis Global mewakili semua baris: Harga sudah termasuk Service Fee */}
+                {/* 1 Ceklis Global mewakili semua baris: Harga sudah termasuk Service Fee (Gross-Up Back-Calculate) */}
                 <label className="flex items-center gap-2.5 px-3 py-2 bg-indigo-50/80 border border-indigo-200 rounded-lg cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={Boolean(invForm.includeServiceFee)}
-                    onChange={(e) => setInvForm(prev => ({ ...prev, includeServiceFee: e.target.checked }))}
+                    onChange={(e) => handleToggleIncludeServiceFee(e.target.checked)}
                     className="w-4 h-4 accent-indigo-600 rounded cursor-pointer"
                   />
                   <div className="text-[11px]">
-                    <span className="font-bold text-indigo-900">Harga sudah termasuk Service Fee</span>
+                    <span className="font-bold text-indigo-900">Harga sudah termasuk Service Fee (Gross-Up / Back-Calculate)</span>
                     <span className="text-indigo-700 ml-1.5">
-                      — Jika dicentang, Service Fee tetap diperhitungkan di sistem dan digabung otomatis ke harga satuan pada tampilan Invoice (kolom Fee tidak ditampilkan terpisah ke klien).
+                      — Wajib isi <strong>Fee %</strong>. Contoh: input Rp 3.500.000 dengan Fee 2% → otomatis dihitung <strong>Amount Rp 3.431.373</strong> + <strong>Service Fee Rp 68.627</strong> = <strong>Total Rp 3.500.000</strong>.
                     </span>
                   </div>
                 </label>
@@ -908,8 +948,12 @@ export default function SalesModule({
                         <th className="py-2 px-2.5 min-w-[170px]">Deskripsi</th>
                         <th className="py-2 px-2 w-16 text-center">Qty</th>
                         <th className="py-2 px-2 w-20 text-center">Unit</th>
-                        <th className="py-2 px-2 w-28 text-right">Amount</th>
-                        <th className="py-2 px-2 w-20 text-center">Fee %</th>
+                        <th className="py-2 px-2 w-32 text-right">
+                          {invForm.includeServiceFee ? 'Harga Jual (All-In)' : 'Amount'}
+                        </th>
+                        <th className="py-2 px-2 w-20 text-center">
+                          Fee %{invForm.includeServiceFee ? ' *' : ''}
+                        </th>
                         <th className="py-2 px-2 w-28 text-right">Service Fee</th>
                         <th className="py-2 px-2.5 w-32 text-right">Total Amount</th>
                         <th className="py-2 px-1.5 w-8"></th>
@@ -917,8 +961,15 @@ export default function SalesModule({
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {(invForm.items || []).map((it, idx) => {
-                        const baseLine = Number(it.qty || 0) * Number(it.unitPrice || 0);
-                        const allInUnit = Number(it.qty || 0) > 0 ? Math.round((baseLine + Number(it.serviceFee || 0)) / Number(it.qty || 1)) : 0;
+                        const calc = computeSalesLineAmounts({
+                          qty: it.qty,
+                          unitPrice: it.unitPrice,
+                          feePercent: it.feePercent,
+                          serviceFee: it.serviceFee,
+                          discount: it.discount,
+                          includeServiceFee: Boolean(invForm.includeServiceFee)
+                        });
+                        const feeMissing = Boolean(invForm.includeServiceFee) && Number(it.unitPrice || 0) > 0 && Number(it.feePercent || 0) <= 0;
                         return (
                           <tr key={it.id || idx} className="align-top">
                             <td className="py-2 px-2">
@@ -987,9 +1038,9 @@ export default function SalesModule({
                                 onChange={(e) => handleUpdateInvoiceItem(idx, 'unitPrice', parseDigitsOnly(e.target.value))}
                                 className="w-full px-2 py-1.5 border border-slate-300 rounded-md text-right font-mono font-bold text-xs"
                               />
-                              {invForm.includeServiceFee && Number(it.serviceFee || 0) > 0 && (
-                                <div className="text-[9px] text-indigo-700 font-mono text-right mt-0.5">
-                                  Inv: {formatThousandId(allInUnit)}/u
+                              {invForm.includeServiceFee && Number(it.feePercent || 0) > 0 && (
+                                <div className="text-[9px] text-emerald-700 font-mono font-bold text-right mt-0.5">
+                                  Amount: {formatThousandId(calc.netUnitPrice)}
                                 </div>
                               )}
                             </td>
@@ -1000,21 +1051,31 @@ export default function SalesModule({
                                 step="0.5"
                                 value={it.feePercent}
                                 onChange={(e) => handleUpdateInvoiceItem(idx, 'feePercent', Number(e.target.value) || 0)}
-                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center font-mono font-semibold text-xs"
+                                className={`w-full px-1.5 py-1.5 border rounded-md text-center font-mono font-semibold text-xs ${
+                                  feeMissing ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300'
+                                }`}
                               />
+                              {feeMissing && (
+                                <div className="text-[9px] text-rose-600 font-bold text-center mt-0.5">Wajib &gt;0%</div>
+                              )}
                             </td>
                             <td className="py-2 px-1.5">
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                value={formatThousandId(it.serviceFee)}
-                                onFocus={(e) => e.target.select()}
-                                onChange={(e) => handleUpdateInvoiceItem(idx, 'serviceFee', parseDigitsOnly(e.target.value))}
-                                className="w-full px-2 py-1.5 border border-slate-300 rounded-md text-right font-mono font-semibold text-xs text-indigo-800"
+                                readOnly={Boolean(invForm.includeServiceFee)}
+                                value={formatThousandId(calc.serviceFee)}
+                                onFocus={(e) => !invForm.includeServiceFee && e.target.select()}
+                                onChange={(e) => !invForm.includeServiceFee && handleUpdateInvoiceItem(idx, 'serviceFee', parseDigitsOnly(e.target.value))}
+                                className={`w-full px-2 py-1.5 border rounded-md text-right font-mono font-semibold text-xs ${
+                                  invForm.includeServiceFee
+                                    ? 'bg-indigo-50/70 border-indigo-200 text-indigo-800 cursor-not-allowed'
+                                    : 'border-slate-300 text-indigo-800'
+                                }`}
                               />
                             </td>
                             <td className="py-2 px-2.5 text-right font-mono font-extrabold text-slate-900 whitespace-nowrap pt-2.5">
-                              {formatRupiah(it.amount)}
+                              {formatRupiah(calc.amount)}
                             </td>
                             <td className="py-2 px-1.5 text-center pt-2">
                               <button
