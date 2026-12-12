@@ -107,6 +107,7 @@ const STATUS_FILTERS = ['Semua', 'Draft', 'Menunggu Persetujuan', 'Disetujui - B
 
 export default function PurchaseModule({
   purchaseRequests = [],
+  salesInvoices = [],
   vendorList = [],
   productList = [],
   coaList = [],
@@ -259,6 +260,46 @@ export default function PurchaseModule({
       { id: 'item-3', productId: '', productName: '', description: '', coaId: '6-1006', qty: 1, unit: 'Unit', unitPrice: 0, taxRate: 0, subtotal: 0 }
     ]
   });
+
+  // Opsi Invoice Penjualan aktif untuk alokasi HPP Retail / FIT (header & per baris item)
+  const activeSalesInvoiceOptions = useMemo(() => {
+    const excluded = new Set(['Draft', 'Dibatalkan', 'Void', 'Void/Cancelled', 'Cancelled']);
+    return (salesInvoices || [])
+      .filter(inv => !excluded.has(inv.status))
+      .map(inv => ({
+        value: inv.id,
+        label: `${inv.customerName || '-'} — ${inv.title || ''}`,
+        code: inv.invoiceNumber,
+        subtitle: `DPP: ${formatRupiah(inv.dpp ?? inv.subtotal ?? inv.totalAmount)} • ${inv.status}`,
+        extraSearch: `${inv.invoiceNumber || ''} ${inv.customerName || ''} ${inv.title || ''} ${inv.tourCode || ''}`
+      }));
+  }, [salesInvoices]);
+
+  const handleHeaderSalesInvoiceSelect = (invId) => {
+    if (!invId) {
+      setFormData(prev => ({ ...prev, salesInvoiceId: '', salesInvoiceNumber: '' }));
+      return;
+    }
+    const found = (salesInvoices || []).find(i => i.id === invId);
+    setFormData(prev => ({
+      ...prev,
+      salesInvoiceId: invId,
+      salesInvoiceNumber: found?.invoiceNumber || ''
+    }));
+  };
+
+  const handleItemSalesInvoiceSelect = (index, invId) => {
+    const found = invId ? (salesInvoices || []).find(i => i.id === invId) : null;
+    setFormData(prev => {
+      const nextItems = [...(prev.items || [])];
+      nextItems[index] = {
+        ...nextItems[index],
+        salesInvoiceId: invId || '',
+        salesInvoiceNumber: found?.invoiceNumber || ''
+      };
+      return { ...prev, items: nextItems };
+    });
+  };
 
   // Filtered List
   const filteredList = purchaseRequests.filter((pr) => {
@@ -2011,11 +2052,11 @@ export default function PurchaseModule({
                 </div>
               </div>
 
-              {/* Tour Code (Project / Job Costing ID) */}
-              <div className="bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200 grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+              {/* Tour Code (Grup Tour) & Ref. Invoice Penjualan Default (Retail / FIT) */}
+              <div className="bg-emerald-50/50 p-3.5 rounded-xl border border-emerald-200 grid grid-cols-1 md:grid-cols-2 gap-3.5 items-start">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    Tour Code (Project / Job Costing ID)
+                    Tour Code (Project / Grup Tour)
                   </label>
                   <SearchableSelect
                     clearable
@@ -2027,13 +2068,30 @@ export default function PurchaseModule({
                     }))}
                     value={formData.tourCode || ''}
                     onChange={(val) => setFormData({ ...formData, tourCode: val })}
-                    placeholder="-- Pilih Tour Code (Opsional / Project ID) --"
+                    placeholder="-- Pilih Tour Code (Opsional / Grup Tour) --"
                     searchPlaceholder="Cari Tour Code atau nama paket..."
                     size="sm"
                   />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Menghubungkan ke Dashboard Keuangan Tour &amp; Budget vs Actual.
+                  </p>
                 </div>
-                <div className="text-[11px] text-slate-600">
-                  Menghubungkan pengajuan pembelian ini ke <strong>Dashboard Keuangan Tour</strong>, <strong>Budget vs Actual</strong>, dan <strong>Profitabilitas per Tour Code</strong>.
+                <div>
+                  <label className="block text-xs font-bold text-indigo-800 uppercase tracking-wider mb-1">
+                    Ref. Invoice Penjualan Default (Retail / FIT)
+                  </label>
+                  <SearchableSelect
+                    clearable
+                    options={activeSalesInvoiceOptions}
+                    value={formData.salesInvoiceId || ''}
+                    onChange={(val) => handleHeaderSalesInvoiceSelect(val)}
+                    placeholder="-- Pilih Invoice Penjualan (Opsional) --"
+                    searchPlaceholder="Cari no. invoice, customer, atau tiket..."
+                    size="sm"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Untuk 1 PR → 1 Invoice. Jika 1 PR berisi beberapa HPP untuk invoice berbeda, pilih di masing-masing baris item di bawah.
+                  </p>
                 </div>
               </div>
 
@@ -2227,6 +2285,33 @@ export default function PurchaseModule({
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
+                      </div>
+
+                      {/* 8. Alokasi HPP Per Baris ke Invoice Penjualan (Mendukung 1 PR -> N Invoice Penjualan) */}
+                      <div className="md:col-span-12 pt-1.5 mt-0.5 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-center gap-2">
+                        <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wide whitespace-nowrap">
+                          Alokasi Margin Invoice #{index + 1}:
+                        </span>
+                        <div className="flex-1 max-w-md">
+                          <SearchableSelect
+                            clearable
+                            options={activeSalesInvoiceOptions}
+                            value={item.salesInvoiceId || ''}
+                            onChange={(val) => handleItemSalesInvoiceSelect(index, val)}
+                            placeholder={
+                              formData.salesInvoiceNumber
+                                ? `Ikuti Header (${formData.salesInvoiceNumber}) — atau pilih invoice lain`
+                                : 'Opsional: Tautkan baris HPP ini ke No. Invoice Penjualan...'
+                            }
+                            searchPlaceholder="Cari no. invoice, customer, atau tiket..."
+                            size="sm"
+                          />
+                        </div>
+                        {(item.salesInvoiceNumber || formData.salesInvoiceNumber) && (
+                          <span className="text-[10px] font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200 whitespace-nowrap">
+                            → {item.salesInvoiceNumber || formData.salesInvoiceNumber}
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}

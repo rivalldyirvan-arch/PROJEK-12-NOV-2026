@@ -443,6 +443,8 @@ export async function fetchPurchaseRequests() {
             coaDebitAccount: item.coa_debit_account,
             coaCreditAccount: item.coa_credit_account,
             tourCode: item.tour_code || '',
+            salesInvoiceId: item.sales_invoice_id || '',
+            salesInvoiceNumber: item.sales_invoice_number || '',
             items: (item.items || []).map(it => ({
               ...it,
               taxRate: it.taxRate !== undefined ? Number(it.taxRate) : (Number(item.ppn_rate) || 0)
@@ -522,14 +524,20 @@ export async function savePurchaseRequest(pr) {
         coa_debit_account: newPR.coaDebitAccount || null,
         coa_credit_account: newPR.coaCreditAccount || null,
         tour_code: newPR.tourCode || null,
+        sales_invoice_id: newPR.salesInvoiceId || null,
+        sales_invoice_number: newPR.salesInvoiceNumber || null,
         items: newPR.items || []
       };
       let { error } = await supabase.from('purchase_requests').upsert(dbPayload);
 
-      // Fallback otomatis jika kolom tour_code belum ditambahkan di Supabase
-      if (error && (error.message?.includes('tour_code') || error.code === 'PGRST204')) {
-        const { tour_code: _omitted, ...legacyPayload } = dbPayload;
-        const retryRes = await supabase.from('purchase_requests').upsert(legacyPayload);
+      // Fallback otomatis jika kolom sales_invoice_* / tour_code belum ditambahkan di Supabase
+      if (error && (error.message?.includes('sales_invoice') || error.message?.includes('tour_code') || error.code === 'PGRST204')) {
+        const { sales_invoice_id: _sId, sales_invoice_number: _sNo, ...withoutSales } = dbPayload;
+        let retryRes = await supabase.from('purchase_requests').upsert(withoutSales);
+        if (retryRes.error && (retryRes.error.message?.includes('tour_code') || retryRes.error.code === 'PGRST204')) {
+          const { tour_code: _omitted, ...legacyPayload } = withoutSales;
+          retryRes = await supabase.from('purchase_requests').upsert(legacyPayload);
+        }
         error = retryRes.error;
       }
 

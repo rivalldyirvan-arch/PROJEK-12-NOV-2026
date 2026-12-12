@@ -25,6 +25,7 @@ import SearchableSelect from '../components/SearchableSelect';
 import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
 import CreatePaymentModal from '../components/CreatePaymentModal';
 import PaymentDetailModal from '../components/PaymentDetailModal';
+import SalesMarginReportTab from '../components/SalesMarginReportTab';
 import {
   getInvoicePaymentsList,
   validateInvoiceCanBeDeletedOrVoided
@@ -37,6 +38,7 @@ import {
 
 export default function SalesModule({
   salesInvoices = [],
+  purchaseRequests = [],
   customers = [],
   productList = [],
   coaList = [],
@@ -431,28 +433,33 @@ export default function SalesModule({
             <button onClick={() => setActiveSubTab('customers')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'customers' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
               <Users className="w-3.5 h-3.5 inline mr-1" /> Pelanggan ({customers.length})
             </button>
+            <button onClick={() => setActiveSubTab('margin-report')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'margin-report' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
+              <TrendingUp className="w-3.5 h-3.5 inline mr-1" /> Laporan Penjualan &amp; Margin
+            </button>
           </div>
 
-          {activeSubTab === 'invoices' ? (
-            <button
-              onClick={handleOpenCreateInvoice}
-              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" /> Buat Faktur Penjualan
-            </button>
-          ) : (
+          {activeSubTab === 'customers' ? (
             <button
               onClick={() => setIsCustomerModalOpen(true)}
               className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> Tambah Pelanggan
             </button>
+          ) : (
+            <button
+              onClick={handleOpenCreateInvoice}
+              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Buat Faktur Penjualan
+            </button>
           )}
         </div>
       </div>
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {/* Summary Cards & Search Bar (khusus tab Faktur & Pelanggan) */}
+      {activeSubTab !== 'margin-report' && (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200">
           <span className="text-[11px] font-bold text-slate-500 uppercase">Total Penjualan Terposting</span>
           <div className="text-xl font-extrabold text-slate-900 mt-1 font-mono">{formatRupiah(summary.totalSales)}</div>
@@ -544,8 +551,17 @@ export default function SalesModule({
           </div>
         )}
       </div>
+        </>
+      )}
 
-      {activeSubTab === 'invoices' ? (
+      {activeSubTab === 'margin-report' ? (
+        <SalesMarginReportTab
+          salesInvoices={salesInvoices}
+          purchaseRequests={purchaseRequests}
+          coaList={coaList}
+          onNavigateTab={onNavigateTab}
+        />
+      ) : activeSubTab === 'invoices' ? (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">

@@ -434,6 +434,7 @@ function MainAppContent() {
               {activeTab === 'sales' && (
                 <SalesModule 
                   salesInvoices={salesInvoices}
+                  purchaseRequests={purchaseRequests}
                   customers={customers}
                   productList={productList}
                   coaList={coaList}
@@ -463,6 +464,7 @@ function MainAppContent() {
               {activeTab === 'purchases' && (
                 <PurchaseModule 
                   purchaseRequests={purchaseRequests}
+                  salesInvoices={salesInvoices}
                   vendorList={vendorList}
                   productList={productList}
                   coaList={coaList}
