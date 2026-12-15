@@ -15,7 +15,8 @@ import {
   validateJournalEntry,
   buildReversalLines,
   generateJournalNumber,
-  isEffectivePostedStatus
+  isEffectivePostedStatus,
+  canEditManualJournal
 } from './accountingService.js';
 import {
   generatePaymentNumber,
@@ -1814,7 +1815,14 @@ export async function fetchJournalEntries() {
 }
 
 export async function saveJournalEntry(entry, options = {}) {
-  const { currentUser = null, validate = false, idempotent = false, syncExisting = false, coaList = null } = options;
+  const {
+    currentUser = null,
+    validate = false,
+    idempotent = false,
+    syncExisting = false,
+    manualEdit = false,
+    coaList = null
+  } = options;
   const supabase = getSupabase();
   const existingJournals = await fetchJournalEntries();
   const periods = await fetchAccountingPeriods();
@@ -1849,6 +1857,26 @@ export async function saveJournalEntry(entry, options = {}) {
   }
 
   const id = syncedExistingEntry?.id || entry.id || `je-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const prevEntry = existingJournals.find(j => j.id === id) || null;
+
+  // Guard khusus saat mengedit jurnal yang sudah ada
+  if (prevEntry && prevEntry.status === 'Posted') {
+    const origPeriodCode = prevEntry.periodCode || getPeriodCodeFromDate(prevEntry.entryDate);
+    const origPeriod = periods.find(p => p.periodCode === origPeriodCode);
+    if (origPeriod && (origPeriod.status === 'Closed' || origPeriod.status === 'Locked')) {
+      throw new Error(`Periode asal jurnal (${origPeriodCode}) sudah berstatus ${origPeriod.status}. Jurnal tidak dapat diubah.`);
+    }
+    if (manualEdit) {
+      const editGuard = canEditManualJournal({ entry: prevEntry, allJournals: existingJournals, periods });
+      if (!editGuard.ok) {
+        throw new Error(editGuard.reason);
+      }
+      if ((entry.status || 'Posted') !== 'Posted') {
+        throw new Error('Jurnal yang sudah diposting tidak dapat dikembalikan menjadi status Draft.');
+      }
+    }
+  }
+
   const entryDate = entry.entryDate || new Date().toISOString().slice(0, 10);
   const periodCode = entry.periodCode || getPeriodCodeFromDate(entryDate);
   const journalType = entry.journalType || syncedExistingEntry?.journalType || 'Jurnal Umum';
@@ -1929,10 +1957,14 @@ export async function saveJournalEntry(entry, options = {}) {
             id: newEntry.id,
             entry_number: newEntry.entryNumber,
             entry_date: newEntry.entryDate,
+            period_code: newEntry.periodCode,
+            journal_type: newEntry.journalType,
             source_module: newEntry.sourceModule,
             reference_id: newEntry.referenceId || null,
             reference_no: newEntry.referenceNo || null,
             description: newEntry.description,
+            vendor_or_customer: newEntry.vendorOrCustomer || null,
+            department: newEntry.department || null,
             total_debit: newEntry.totalDebit,
             total_credit: newEntry.totalCredit,
             status: newEntry.status,
@@ -1940,6 +1972,17 @@ export async function saveJournalEntry(entry, options = {}) {
             posted_at: newEntry.postedAt,
             lines: newEntry.lines
           });
+        } else if (prevEntry) {
+          // Pastikan kolom header tambahan (entry_number, reference_no, vendor_or_customer, department) ikut ter-update saat edit
+          await supabase
+            .from('journal_entries')
+            .update({
+              entry_number: newEntry.entryNumber,
+              reference_no: newEntry.referenceNo || null,
+              vendor_or_customer: newEntry.vendorOrCustomer || null,
+              department: newEntry.department || null
+            })
+            .eq('id', newEntry.id);
         }
       } else {
         await supabase.from('journal_entries').upsert({
@@ -1977,15 +2020,41 @@ export async function saveJournalEntry(entry, options = {}) {
   }
   setLocal(STORAGE_KEYS.JOURNAL_ENTRIES, updated);
 
+  const isUpdatingPosted = Boolean(prevEntry && prevEntry.status === 'Posted');
   await recordAuditLog({
     userId: currentUser?.id || null,
     userName: currentUser?.fullName || newEntry.postedBy || 'Sistem',
-    action: targetStatus === 'Posted' ? 'POST_JOURNAL' : 'SAVE_JOURNAL_DRAFT',
+    action: isUpdatingPosted
+      ? 'UPDATE_MANUAL_JOURNAL'
+      : targetStatus === 'Posted'
+      ? 'POST_JOURNAL'
+      : 'SAVE_JOURNAL_DRAFT',
     entityType: 'journal_entries',
     entityId: newEntry.id,
     referenceNo: newEntry.entryNumber,
-    afterData: { status: newEntry.status, totalDebit, totalCredit, periodCode },
-    reason: newEntry.description
+    beforeData: isUpdatingPosted
+      ? {
+          entryDate: prevEntry.entryDate,
+          description: prevEntry.description,
+          referenceNo: prevEntry.referenceNo,
+          totalDebit: prevEntry.totalDebit,
+          totalCredit: prevEntry.totalCredit,
+          lines: prevEntry.lines
+        }
+      : null,
+    afterData: {
+      status: newEntry.status,
+      entryDate: newEntry.entryDate,
+      description: newEntry.description,
+      referenceNo: newEntry.referenceNo,
+      totalDebit,
+      totalCredit,
+      periodCode,
+      lines: newEntry.lines
+    },
+    reason: isUpdatingPosted
+      ? `Edit Jurnal Manual ${newEntry.entryNumber}: ${newEntry.description}`
+      : newEntry.description
   });
 
   return newEntry;

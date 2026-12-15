@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   MapPin,
   Plus,
@@ -163,7 +163,26 @@ export default function TourModule({
   }, [budgets, selectedTour]);
 
   const [budgetDraft, setBudgetDraft] = useState(null);
+  const [recentlyAddedLineId, setRecentlyAddedLineId] = useState(null);
+  const budgetRowRefs = useRef({});
   const activeBudget = budgetDraft && budgetDraft.tourCode === selectedTour?.tourCode ? budgetDraft : currentBudget;
+
+  useEffect(() => {
+    if (!recentlyAddedLineId) return;
+    const frameId = requestAnimationFrame(() => {
+      const targetRow = budgetRowRefs.current[recentlyAddedLineId];
+      if (targetRow && typeof targetRow.scrollIntoView === 'function') {
+        targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+    const timerId = setTimeout(() => {
+      setRecentlyAddedLineId((curr) => (curr === recentlyAddedLineId ? null : curr));
+    }, 1600);
+    return () => {
+      cancelAnimationFrame(frameId);
+      clearTimeout(timerId);
+    };
+  }, [recentlyAddedLineId]);
 
   const budgetCalc = useMemo(() => {
     return calculateBudgetSummary(
@@ -276,13 +295,15 @@ export default function TourModule({
 
   // Budget Handlers
   const handleAddBudgetLine = () => {
+    const newId = `bl-${Date.now()}`;
     const newLine = {
-      id: `bl-${Date.now()}`,
+      id: newId,
       category: 'Transport',
       productId: '',
       productName: '',
       coaCode: '5-1009',
       vendorName: '',
+      notes: '',
       costingMethod: 'Per Pax',
       qty: activeBudget.paxCount || selectedTour?.quota || 25,
       nights: 1,
@@ -293,6 +314,7 @@ export default function TourModule({
       tourCode: selectedTour.tourCode,
       lines: [...(activeBudget.lines || []), newLine]
     });
+    setRecentlyAddedLineId(newId);
   };
 
   const handleBudgetLineChange = (idx, field, val) => {
@@ -902,8 +924,9 @@ export default function TourModule({
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase">
-                        <th className="py-2.5 px-3 min-w-[210px]">Produk / Jasa (Master)</th>
+                        <th className="py-2.5 px-3 min-w-[200px]">Produk / Jasa (Master)</th>
                         <th className="py-2.5 px-3 min-w-[150px]">Vendor</th>
+                        <th className="py-2.5 px-3 min-w-[180px]">Keterangan</th>
                         <th className="py-2.5 px-3 min-w-[115px]">Metode Costing</th>
                         <th className="py-2.5 px-2.5 w-24 text-center">Qty</th>
                         <th className="py-2.5 px-2.5 w-20 text-center">Malam</th>
@@ -916,10 +939,22 @@ export default function TourModule({
                     <tbody className="divide-y divide-slate-100">
                       {budgetCalc.computedLines.map((line, idx) => {
                         const isRoom = line.costingMethod === 'Per Room';
+                        const isNewlyAdded = Boolean(line.id && line.id === recentlyAddedLineId);
 
                         return (
-                        <tr key={line.id || idx} className="hover:bg-slate-50/60 transition">
-                          <td className="py-2 px-3 min-w-[210px]">
+                        <tr
+                          key={line.id || idx}
+                          ref={(el) => {
+                            if (line.id) {
+                              if (el) budgetRowRefs.current[line.id] = el;
+                              else delete budgetRowRefs.current[line.id];
+                            }
+                          }}
+                          className={`transition-colors duration-500 ${
+                            isNewlyAdded ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300' : 'hover:bg-slate-50/60'
+                          }`}
+                        >
+                          <td className="py-2 px-3 min-w-[200px]">
                             <SearchableSelect
                               value={line.productId || ''}
                               onChange={(val) => handleBudgetProductSelect(idx, val)}
@@ -952,6 +987,15 @@ export default function TourModule({
                               }))}
                               placeholder={line.vendorName || 'Pilih Vendor...'}
                               size="sm"
+                            />
+                          </td>
+                          <td className="py-2 px-3 min-w-[180px]">
+                            <input
+                              type="text"
+                              value={line.notes ?? line.description ?? ''}
+                              onChange={(e) => handleBudgetLineChange(idx, 'notes', e.target.value)}
+                              placeholder="Catatan / keterangan..."
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
                             />
                           </td>
                           <td className="py-2 px-3">
@@ -1036,22 +1080,32 @@ export default function TourModule({
                   </table>
                 </div>
 
-                <div className="flex items-center justify-end gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <button
                     type="button"
-                    onClick={() => handleSaveBudget('Draft')}
-                    className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                    onClick={handleAddBudgetLine}
+                    className="px-3.5 py-2 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl cursor-pointer flex items-center gap-1.5"
                   >
-                    Simpan Draft Budget
+                    <Plus className="w-3.5 h-3.5" />
+                    Tambah Biaya
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveBudget('Approved')}
-                    className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    Approve Budget (Acuan PR/PO)
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveBudget('Draft')}
+                      className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl cursor-pointer"
+                    >
+                      Simpan Draft Budget
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveBudget('Approved')}
+                      className="px-5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Approve Budget (Acuan PR/PO)
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

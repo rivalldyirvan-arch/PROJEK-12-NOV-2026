@@ -175,6 +175,19 @@ export function validateJournalEntry({ entry, lines, periods = [], existingJourn
     errors.push(`Periode akuntansi ${periodObj.periodName || periodCode} berstatus ${periodObj.status}. Posting baru tidak diizinkan.`);
   }
 
+  // Cek nomor jurnal duplikat
+  if (entry.entryNumber && entry.entryNumber.trim()) {
+    const dupNo = existingJournals.find(
+      j =>
+        j.id !== entry.id &&
+        j.entryNumber &&
+        j.entryNumber.trim().toLowerCase() === entry.entryNumber.trim().toLowerCase()
+    );
+    if (dupNo) {
+      errors.push(`Nomor jurnal "${entry.entryNumber}" sudah digunakan oleh entri jurnal lain.`);
+    }
+  }
+
   // Cek referensi duplikat (jika referenceNo diisi dan bukan reversal)
   if (entry.referenceNo && entry.referenceNo.trim() && entry.journalType !== 'Jurnal Pembalik') {
     const dupRef = existingJournals.find(j =>
@@ -230,6 +243,77 @@ export function validateJournalEntry({ entry, lines, periods = [], existingJourn
     totalCredit,
     periodCode
   };
+}
+
+/**
+ * Cek apakah suatu entri jurnal boleh diedit langsung dari menu Jurnal Umum.
+ * - Jurnal Draft: selalu boleh diedit.
+ * - Jurnal Posted: HANYA boleh diedit jika dibuat langsung secara Manual di Jurnal Umum
+ *   (sourceModule === 'Manual' dan tidak terikat referenceId modul lain), bukan Jurnal Pembalik,
+ *   belum pernah di-reversal, dan periode akuntansinya masih Open (belum Closed/Locked).
+ */
+export function canEditManualJournal({ entry, allJournals = [], periods = [] } = {}) {
+  if (!entry) return { ok: false, isPostedEdit: false, reason: 'Data jurnal tidak ditemukan.' };
+
+  if (entry.status === 'Draft') {
+    return { ok: true, isPostedEdit: false, reason: '' };
+  }
+
+  if (entry.status !== 'Posted') {
+    return {
+      ok: false,
+      isPostedEdit: false,
+      reason: `Jurnal berstatus "${entry.status}" tidak dapat diedit.`
+    };
+  }
+
+  const src = entry.sourceModule || 'Manual';
+  if (src !== 'Manual' || entry.referenceId) {
+    return {
+      ok: false,
+      isPostedEdit: false,
+      reason: `Jurnal otomatis dari modul "${src}" tidak dapat diedit langsung di Jurnal Umum agar tetap sinkron dengan transaksi asalnya.`
+    };
+  }
+
+  const isReversalEntry =
+    entry.journalType === 'Jurnal Pembalik' ||
+    Boolean(entry.reversedFromId) ||
+    String(entry.entryNumber || '').startsWith('REV-') ||
+    String(entry.referenceNo || '').startsWith('REV-');
+
+  if (isReversalEntry) {
+    return {
+      ok: false,
+      isPostedEdit: false,
+      reason: 'Jurnal Pembalik (Reversal) tidak dapat diedit.'
+    };
+  }
+
+  const alreadyReversed = (allJournals || []).some(
+    j =>
+      j.reversedFromId === entry.id ||
+      String(j.referenceNo || '') === `REV-${entry.entryNumber}`
+  );
+  if (alreadyReversed) {
+    return {
+      ok: false,
+      isPostedEdit: false,
+      reason: 'Jurnal ini sudah dibatalkan dengan Jurnal Pembalik (Reversal) sehingga tidak dapat diedit.'
+    };
+  }
+
+  const periodCode = entry.periodCode || getPeriodCodeFromDate(entry.entryDate);
+  const periodObj = (periods || []).find(p => p.periodCode === periodCode);
+  if (periodObj && (periodObj.status === 'Closed' || periodObj.status === 'Locked')) {
+    return {
+      ok: false,
+      isPostedEdit: false,
+      reason: `Periode akuntansi ${periodCode} sudah berstatus ${periodObj.status}. Jurnal tidak dapat diedit.`
+    };
+  }
+
+  return { ok: true, isPostedEdit: true, reason: '' };
 }
 
 /**

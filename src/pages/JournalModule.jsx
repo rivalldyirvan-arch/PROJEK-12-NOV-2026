@@ -24,7 +24,8 @@ import {
   generateJournalNumber,
   getPeriodCodeFromDate,
   formatPeriodName,
-  validateJournalEntry
+  validateJournalEntry,
+  canEditManualJournal
 } from '../lib/accountingService';
 import {
   saveJournalEntry,
@@ -201,9 +202,14 @@ export default function JournalModule({
     setIsFormOpen(true);
   };
 
-  const handleOpenEditDraft = (entry) => {
-    if (entry.status !== 'Draft') {
-      showToast?.('Jurnal yang sudah diposting tidak dapat diedit. Gunakan Jurnal Pembalik.', 'error');
+  const handleOpenEditJournal = (entry) => {
+    const editCheck = canEditManualJournal({
+      entry,
+      allJournals: journalEntries,
+      periods: accountingPeriods
+    });
+    if (!editCheck.ok) {
+      showToast?.(editCheck.reason, 'error');
       return;
     }
     setEditingEntry(entry);
@@ -280,14 +286,22 @@ export default function JournalModule({
 
     setIsSubmitting(true);
     try {
-      await saveJournalEntry(payload, { currentUser, validate: true });
+      const isEditingExistingPosted = Boolean(editingEntry && editingEntry.status === 'Posted');
+      await saveJournalEntry(payload, {
+        currentUser,
+        validate: true,
+        manualEdit: Boolean(editingEntry)
+      });
       showToast?.(
-        targetStatus === 'Posted'
+        isEditingExistingPosted
+          ? `Perubahan jurnal manual ${payload.entryNumber} berhasil disimpan & Buku Besar diperbarui!`
+          : targetStatus === 'Posted'
           ? `Jurnal ${payload.entryNumber} berhasil diposting ke Buku Besar!`
           : `Draft jurnal ${payload.entryNumber} berhasil disimpan.`,
         'success'
       );
       setIsFormOpen(false);
+      setEditingEntry(null);
       await onRefresh();
     } catch (err) {
       showToast?.(err.message || 'Gagal menyimpan jurnal', 'error');
@@ -581,23 +595,23 @@ export default function JournalModule({
                               >
                                 <Eye className="w-3.5 h-3.5" />
                               </button>
+                              {canEditManualJournal({ entry: j, allJournals: journalEntries, periods: accountingPeriods }).ok && (
+                                <button
+                                  onClick={() => handleOpenEditJournal(j)}
+                                  className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
+                                  title={j.status === 'Draft' ? 'Edit / Posting Draft' : 'Edit Jurnal Manual'}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                               {j.status === 'Draft' && (
-                                <>
-                                  <button
-                                    onClick={() => handleOpenEditDraft(j)}
-                                    className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition"
-                                    title="Edit / Posting Draft"
-                                  >
-                                    <Edit3 className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    onClick={() => handleDeleteDraft(j)}
-                                    className="p-1.5 text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
-                                    title="Hapus Draft"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
+                                <button
+                                  onClick={() => handleDeleteDraft(j)}
+                                  className="p-1.5 text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition"
+                                  title="Hapus Draft"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               )}
                               {canReverseJournal(j) && (
                                 <button
@@ -830,7 +844,11 @@ export default function JournalModule({
             <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-indigo-400" />
-                {editingEntry ? `Edit Draft Jurnal: ${editingEntry.entryNumber}` : 'Form Input Jurnal Umum (Double Entry)'}
+                {editingEntry
+                  ? editingEntry.status === 'Posted'
+                    ? `Edit Jurnal Manual Terposting: ${editingEntry.entryNumber}`
+                    : `Edit Draft Jurnal: ${editingEntry.entryNumber}`
+                  : 'Form Input Jurnal Umum (Double Entry)'}
               </h3>
               <button onClick={() => setIsFormOpen(false)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
@@ -838,6 +856,14 @@ export default function JournalModule({
             </div>
 
             <div className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+              {editingEntry?.status === 'Posted' && (
+                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-900 flex items-center gap-2 font-medium">
+                  <Edit3 className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                  <span>
+                    <strong>Mode Edit Jurnal Manual:</strong> Perubahan akun/nominal akan otomatis memperbarui Buku Besar, Neraca Saldo, dan Laporan Keuangan serta tercatat lengkap di Audit Trail.
+                  </span>
+                </div>
+              )}
               {formTotals.isPeriodBlocked && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2 font-semibold">
                   <Lock className="w-4 h-4 text-rose-600 flex-shrink-0" />
@@ -1033,15 +1059,17 @@ export default function JournalModule({
                 >
                   Batal
                 </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => handleSaveJournal('Draft')}
-                  className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl flex items-center gap-1.5"
-                >
-                  <FileCheck2 className="w-3.5 h-3.5" />
-                  Simpan Draft
-                </button>
+                {editingEntry?.status !== 'Posted' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleSaveJournal('Draft')}
+                    className="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-200 hover:bg-slate-300 rounded-xl flex items-center gap-1.5"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" />
+                    Simpan Draft
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={isSubmitting || !formTotals.isBalanced || formTotals.isPeriodBlocked}
@@ -1049,7 +1077,7 @@ export default function JournalModule({
                   className="px-5 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 rounded-xl flex items-center gap-1.5 shadow-sm"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  Posting Jurnal
+                  {editingEntry?.status === 'Posted' ? 'Simpan Perubahan Jurnal' : 'Posting Jurnal'}
                 </button>
               </div>
             </div>
@@ -1066,7 +1094,23 @@ export default function JournalModule({
                 <h3 className="text-sm font-bold">{detailEntry.entryNumber} • {detailEntry.journalType || 'Jurnal Umum'}</h3>
                 <p className="text-xs text-slate-300">{formatDateIndo(detailEntry.entryDate)} • Modul: {detailEntry.sourceModule}</p>
               </div>
-              <button onClick={() => setDetailEntry(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+              <div className="flex items-center gap-2">
+                {canEditManualJournal({ entry: detailEntry, allJournals: journalEntries, periods: accountingPeriods }).ok && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailEntry;
+                      setDetailEntry(null);
+                      handleOpenEditJournal(target);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    Edit Jurnal
+                  </button>
+                )}
+                <button onClick={() => setDetailEntry(null)} className="text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+              </div>
             </div>
             <div className="p-6 space-y-4">
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">

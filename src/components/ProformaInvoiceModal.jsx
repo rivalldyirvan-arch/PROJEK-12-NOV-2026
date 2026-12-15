@@ -1,6 +1,16 @@
-import React from 'react';
-import { X, Printer, CheckCircle2, XCircle, Send, FileText, History } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { X, Printer, CheckCircle2, XCircle, Send, FileText, History, Landmark } from 'lucide-react';
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
+import { loadInvoiceTemplateSettings } from '../lib/invoiceTemplateService';
+
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 export default function ProformaInvoiceModal({
   isOpen,
@@ -11,221 +21,147 @@ export default function ProformaInvoiceModal({
   invoice = null,
   onUpdateStatus
 }) {
+  const printRef = useRef(null);
+  const settings = loadInvoiceTemplateSettings();
+  const [selectedBankId, setSelectedBankId] = useState(
+    settings.defaultBankId || settings.bankAccounts?.[0]?.id || ''
+  );
+
   if (!isOpen || (!proforma && !invoice)) return null;
 
-  const isInvoice = mode === 'invoice' && invoice;
+  const isInvoice = mode === 'invoice' && Boolean(invoice);
   const docTitle = isInvoice ? 'SALES INVOICE' : 'PROFORMA INVOICE';
   const docNumber = isInvoice ? invoice.invoiceNumber : proforma.proformaNumber;
   const docDate = isInvoice ? invoice.invoiceDate : proforma.issueDate;
 
+  const company = settings.company || {};
+  const primaryColor = isInvoice ? (settings.primaryColor || '#0f766e') : '#b45309';
+  const selectedBank =
+    settings.bankAccounts?.find((b) => b.id === selectedBankId) ||
+    settings.bankAccounts?.[0] ||
+    null;
+
   const handlePrint = () => {
-    window.print();
+    const contentEl = printRef.current;
+    if (!contentEl) return;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentDocument || iframe.contentWindow.document;
+    const prevTitle = document.title;
+    document.title = docNumber || docTitle;
+
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(docNumber || docTitle)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm 12mm 16mm 12mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; color: #0f172a; font-size: 11px; line-height: 1.45; background: #fff; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #e2e8f0; }
+    th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; background: #0f172a; color: #fff; }
+  </style>
+</head>
+<body>${contentEl.innerHTML}</body>
+</html>`);
+    doc.close();
+
+    setTimeout(() => {
+      iframe.contentWindow.focus();
+      iframe.contentWindow.print();
+      setTimeout(() => {
+        document.title = prevTitle;
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1000);
+    }, 250);
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200">
-        {/* Sticky Toolbar (hidden on print) */}
-        <div className="sticky top-0 z-10 bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 print:hidden">
+  const initialTotalVal = Number(isInvoice ? invoice.subtotal : proforma.initialTotal) || 0;
+  const discountVal = Number(isInvoice ? invoice.discount : proforma.discountAmount) || 0;
+  const additionalFeeVal = !isInvoice ? Number(proforma.additionalFee) || 0 : 0;
+  const dppVal = Number(isInvoice ? invoice.dpp : proforma.dpp) || 0;
+  const taxRateVal = Number(isInvoice ? invoice.ppnRate : proforma.taxRate) || 0;
+  const taxAmountVal = Number(isInvoice ? invoice.ppnAmount : proforma.taxAmount) || 0;
+  const grandTotalVal = Number(isInvoice ? invoice.totalAmount : proforma.grandTotal) || 0;
+
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/75 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[93vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
+        {/* Sticky Top Toolbar */}
+        <div className="bg-slate-900 text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
           <div className="flex items-center gap-2.5">
             <FileText className="w-4 h-4 text-emerald-400" />
             <div>
               <div className="text-xs font-extrabold tracking-wide uppercase">{docTitle}</div>
-              <div className="text-[11px] text-slate-300 font-mono">{docNumber}</div>
+              <div className="text-[11px] text-slate-300 font-mono">
+                {docNumber} • Status: {isInvoice ? invoice.status : proforma.status}
+              </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(settings.bankAccounts?.length || 0) > 1 && (
+              <div className="flex items-center gap-1.5 bg-slate-800 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs">
+                <Landmark className="w-3.5 h-3.5 text-slate-300" />
+                <select
+                  value={selectedBankId}
+                  onChange={(e) => setSelectedBankId(e.target.value)}
+                  className="bg-transparent text-white text-xs focus:outline-none"
+                >
+                  {settings.bankAccounts.map((b) => (
+                    <option key={b.id} value={b.id} className="text-slate-900">
+                      {b.bankName} — {b.accountNumber}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handlePrint}
-              className="px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg flex items-center gap-1.5 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              Cetak / Simpan PDF
+              Cetak A4 / Simpan PDF
             </button>
             <button
               type="button"
               onClick={onClose}
               className="p-1.5 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg cursor-pointer"
+              title="Tutup Preview"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Printable Document Body */}
-        <div className="p-6 space-y-5 text-xs text-slate-700">
-          {/* Header Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b-2 border-slate-800 pb-4">
-            <div>
-              <div className="text-lg font-black text-slate-900 tracking-tight">FINANCE & TAX CORE — TRAVEL ERP</div>
-              <div className="text-[11px] text-slate-500 mt-0.5">Divisi Tour & Perjalanan • Dokumen Penagihan Resmi</div>
-            </div>
-            <div className="sm:text-right">
-              <div className={`inline-block px-3 py-1 rounded-lg font-black text-sm tracking-wider border-2 ${
-                isInvoice
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-600'
-                  : 'bg-amber-50 text-amber-800 border-amber-500'
-              }`}>
-                {docTitle}
-              </div>
-              <div className="font-mono font-bold text-slate-800 mt-1.5">{docNumber}</div>
-              <div className="text-[11px] text-slate-500">Tanggal: {formatDateIndo(docDate)}</div>
-              {!isInvoice && (
-                <div className="text-[10px] font-bold text-amber-700 mt-0.5">
-                  Revisi #{proforma.revisionNo || 1} • Status: {proforma.status}
-                </div>
-              )}
-              {isInvoice && (
-                <div className="text-[10px] font-bold text-emerald-700 mt-0.5">
-                  Jatuh Tempo: {formatDateIndo(invoice.dueDate)} • Status: {invoice.status}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Customer & Tour Details */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <div className="space-y-1">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Ditujukan Kepada (Customer)</div>
-              <div className="text-sm font-extrabold text-slate-900">
-                {isInvoice ? invoice.customerName : proforma.customerName}
-              </div>
-              {!isInvoice && (
-                <div className="text-[11px] text-slate-600">{proforma.customerAddress || '-'}</div>
-              )}
-              <div className="text-[11px] text-slate-500 font-mono">
-                Ref Booking: {isInvoice ? (invoice.bookingNumber || invoice.bookingId || '-') : proforma.bookingNumber}
-              </div>
-            </div>
-            <div className="space-y-1 sm:text-right">
-              <div className="text-[10px] font-bold uppercase text-slate-400">Detail Paket Tour</div>
-              <div className="text-sm font-extrabold text-indigo-900">
-                {isInvoice ? invoice.title : `${proforma.tourCode} — ${proforma.tourName}`}
-              </div>
-              {!isInvoice && (
-                <>
-                  <div className="text-[11px] text-slate-600">
-                    Keberangkatan: <strong>{proforma.departureDate ? formatDateIndo(proforma.departureDate) : '-'}</strong> s/d{' '}
-                    <strong>{proforma.returnDate ? formatDateIndo(proforma.returnDate) : '-'}</strong>
-                  </div>
-                  <div className="text-[11px] text-slate-600">
-                    Jumlah Peserta: <strong>{proforma.seats} Pax</strong>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Pricing Breakdown Table */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-800 text-white text-[11px]">
-                  <th className="py-2.5 px-3">Deskripsi Layanan</th>
-                  <th className="py-2.5 px-3 text-center">Qty (Pax)</th>
-                  <th className="py-2.5 px-3 text-right">Harga / Pax</th>
-                  <th className="py-2.5 px-3 text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                <tr>
-                  <td className="py-3 px-3 font-semibold text-slate-800">
-                    {isInvoice ? invoice.title : `Paket Tour ${proforma.tourName} (${proforma.tourCode})`}
-                  </td>
-                  <td className="py-3 px-3 text-center font-mono font-bold">
-                    {isInvoice ? (invoice.items?.[0]?.qty || 1) : proforma.seats}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono">
-                    {formatRupiah(isInvoice ? (invoice.items?.[0]?.unitPrice || invoice.dpp) : proforma.basePricePerPax)}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-bold">
-                    {formatRupiah(isInvoice ? invoice.subtotal : proforma.initialTotal)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          {/* Totals Summary */}
-          <div className="flex justify-end">
-            <div className="w-full sm:w-80 space-y-1.5 bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Total Harga Awal</span>
-                <span className="font-mono font-semibold">{formatRupiah(isInvoice ? invoice.subtotal : proforma.initialTotal)}</span>
-              </div>
-              {Number(isInvoice ? invoice.discount : proforma.discountAmount) > 0 && (
-                <div className="flex justify-between text-rose-700">
-                  <span>Diskon Disetujui</span>
-                  <span className="font-mono font-semibold">- {formatRupiah(isInvoice ? invoice.discount : proforma.discountAmount)}</span>
-                </div>
-              )}
-              {!isInvoice && Number(proforma.additionalFee) > 0 && (
-                <div className="flex justify-between text-slate-700">
-                  <span>Biaya Tambahan</span>
-                  <span className="font-mono font-semibold">+ {formatRupiah(proforma.additionalFee)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-slate-200 pt-1.5">
-                <span className="text-slate-600 font-semibold">Subtotal / DPP</span>
-                <span className="font-mono font-bold">{formatRupiah(isInvoice ? invoice.dpp : proforma.dpp)}</span>
-              </div>
-              {Number(isInvoice ? invoice.ppnAmount : proforma.taxAmount) > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-slate-500">PPN ({isInvoice ? invoice.ppnRate : proforma.taxRate}%)</span>
-                  <span className="font-mono font-semibold">{formatRupiah(isInvoice ? invoice.ppnAmount : proforma.taxAmount)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t-2 border-slate-800 pt-2 text-sm font-black text-slate-900">
-                <span>TOTAL TAGIHAN</span>
-                <span className="font-mono text-emerald-700">{formatRupiah(isInvoice ? invoice.totalAmount : proforma.grandTotal)}</span>
-              </div>
-              {isInvoice && (
-                <>
-                  <div className="flex justify-between text-emerald-700 text-[11px]">
-                    <span>Terbayar / Alokasi DP</span>
-                    <span className="font-mono font-bold">{formatRupiah(invoice.paidAmount)}</span>
-                  </div>
-                  <div className="flex justify-between text-rose-700 text-xs font-extrabold">
-                    <span>Sisa Piutang</span>
-                    <span className="font-mono">{formatRupiah(invoice.remainingAmount)}</span>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Payment Terms & Bank Info */}
-          {!isInvoice && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-indigo-50/60 p-3.5 rounded-xl border border-indigo-200 text-[11px]">
-              <div>
-                <div className="font-bold text-indigo-900 mb-0.5">Termin Pembayaran</div>
-                <div className="text-slate-700">
-                  {proforma.paymentTermType === 'DP_REQUIRED'
-                    ? `Syarat DP ${proforma.dpPercent}% (${formatRupiah(proforma.dpAmount)}) sebelum penerbitan Sales Invoice`
-                    : 'Sales Invoice dapat diterbitkan setelah persetujuan klien (tanpa syarat DP)'}
-                </div>
-              </div>
-              <div>
-                <div className="font-bold text-indigo-900 mb-0.5">Rekening Perusahaan</div>
-                <div className="text-slate-700 font-mono">{proforma.bankInfo}</div>
-              </div>
-            </div>
-          )}
-
-          {/* Notes */}
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
-            <strong>Catatan:</strong>{' '}
-            {isInvoice
-              ? 'Pembayaran sebelum layanan tour selesai dicatat sebagai Kewajiban Kontrak / Pendapatan Diterima di Muka dan diakui sebagai pendapatan saat tour selesai diverifikasi.'
-              : proforma.notes}
-          </div>
-
-          {/* Client Approval Action Bar (Proforma only, hidden on print) */}
+        {/* Scrollable Preview Body */}
+        <div className="flex-1 overflow-y-auto bg-slate-100 p-4 sm:p-6 space-y-4">
+          {/* Client Approval Action Bar (Proforma only — Interactive UI outside A4 paper) */}
           {!isInvoice && onUpdateStatus && proforma.status !== 'Cancelled' && (
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 print:hidden">
-              <div className="text-[11px] text-slate-500 font-semibold">
-                Update Status Persetujuan Klien:
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
+              <div className="text-xs text-slate-700 font-bold">
+                Status Persetujuan Klien Saat Ini:{' '}
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-extrabold">
+                  {proforma.status}
+                </span>
               </div>
               <div className="flex flex-wrap gap-2">
                 {proforma.status !== 'Sent' && proforma.status !== 'Approved by Client' && (
@@ -262,16 +198,506 @@ export default function ProformaInvoiceModal({
             </div>
           )}
 
-          {/* Revision History (hidden on print) */}
+          {/* A4 Printable Sheet */}
+          <div
+            ref={printRef}
+            className="bg-white mx-auto max-w-[794px] shadow-md border border-slate-200 rounded-xl p-6 sm:p-8 text-xs text-slate-800"
+          >
+            {/* Header Kop Perusahaan & Identitas Dokumen */}
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '16px',
+                borderBottom: `3px solid ${primaryColor}`,
+                paddingBottom: '14px',
+                marginBottom: '18px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                {company.logoDataUrl && (
+                  <img
+                    src={company.logoDataUrl}
+                    alt="Logo"
+                    style={{ maxHeight: '52px', maxWidth: '130px', objectFit: 'contain' }}
+                  />
+                )}
+                <div>
+                  <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
+                    {company.name || 'PT Travel ERP Indonesia'}
+                  </div>
+                  {company.tagline && (
+                    <div style={{ fontSize: '11px', color: '#475569' }}>{company.tagline}</div>
+                  )}
+                  <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: '3px', maxWidth: '380px' }}>
+                    {company.address || 'Divisi Tour & Perjalanan • Dokumen Penagihan Resmi'}
+                    {company.phone ? ` • Telp: ${company.phone}` : ''}
+                    {company.email ? ` • ${company.email}` : ''}
+                  </div>
+                  {company.npwp && (
+                    <div style={{ fontSize: '10px', color: '#64748b' }}>NPWP: {company.npwp}</div>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ textAlign: 'right' }}>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    padding: '4px 12px',
+                    borderRadius: '6px',
+                    fontSize: '15px',
+                    fontWeight: 900,
+                    letterSpacing: '0.06em',
+                    color: primaryColor,
+                    background: isInvoice ? '#ecfdf5' : '#fffbeb',
+                    border: `1.5px solid ${primaryColor}`
+                  }}
+                >
+                  {docTitle}
+                </div>
+                <div
+                  style={{
+                    fontFamily: 'monospace',
+                    fontWeight: 800,
+                    fontSize: '13px',
+                    marginTop: '6px',
+                    color: '#0f172a'
+                  }}
+                >
+                  {docNumber}
+                </div>
+                <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                  Tanggal: <strong>{formatDateIndo(docDate)}</strong>
+                </div>
+                {!isInvoice ? (
+                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#b45309', marginTop: '2px' }}>
+                    Revisi #{proforma.revisionNo || 1} • Status: {proforma.status}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#0f766e', marginTop: '2px' }}>
+                    Jatuh Tempo: {formatDateIndo(invoice.dueDate)} • Status: {invoice.status}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Info Pelanggan & Detail Paket Tour */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '16px',
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                borderRadius: '10px',
+                padding: '12px 14px',
+                marginBottom: '18px'
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    color: '#64748b',
+                    marginBottom: '3px'
+                  }}
+                >
+                  Ditujukan Kepada (Customer)
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0f172a' }}>
+                  {isInvoice ? invoice.customerName : proforma.customerName}
+                </div>
+                {!isInvoice && proforma.customerAddress && (
+                  <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                    {proforma.customerAddress}
+                  </div>
+                )}
+                <div
+                  style={{
+                    fontSize: '11px',
+                    color: '#475569',
+                    fontFamily: 'monospace',
+                    marginTop: '4px'
+                  }}
+                >
+                  Ref Booking:{' '}
+                  <strong>
+                    {isInvoice
+                      ? invoice.bookingNumber || invoice.bookingId || '-'
+                      : proforma.bookingNumber}
+                  </strong>
+                </div>
+              </div>
+
+              <div style={{ textAlign: 'right' }}>
+                <div
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    color: '#64748b',
+                    marginBottom: '3px'
+                  }}
+                >
+                  Detail Paket Tour
+                </div>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#1e1b4b' }}>
+                  {isInvoice ? invoice.title : `${proforma.tourCode} — ${proforma.tourName}`}
+                </div>
+                {!isInvoice && (
+                  <>
+                    <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px' }}>
+                      Jadwal:{' '}
+                      <strong>
+                        {proforma.departureDate ? formatDateIndo(proforma.departureDate) : '-'}
+                      </strong>{' '}
+                      s/d{' '}
+                      <strong>
+                        {proforma.returnDate ? formatDateIndo(proforma.returnDate) : '-'}
+                      </strong>
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                      Jumlah Peserta: <strong>{proforma.seats} Pax</strong>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Tabel Rincian Layanan */}
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '18px' }}>
+              <thead>
+                <tr style={{ background: '#0f172a', color: '#ffffff' }}>
+                  <th style={{ padding: '8px 10px', textAlign: 'left', fontSize: '10px', width: '36px' }}>
+                    No
+                  </th>
+                  <th style={{ padding: '8px 10px', textAlign: 'left', fontSize: '10px' }}>
+                    Deskripsi Layanan Paket Tour
+                  </th>
+                  <th style={{ padding: '8px 10px', textAlign: 'center', fontSize: '10px', width: '90px' }}>
+                    Qty (Pax)
+                  </th>
+                  <th style={{ padding: '8px 10px', textAlign: 'right', fontSize: '10px', width: '140px' }}>
+                    Harga / Pax
+                  </th>
+                  <th style={{ padding: '8px 10px', textAlign: 'right', fontSize: '10px', width: '150px' }}>
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style={{ padding: '10px', borderBottom: '1px solid #e2e8f0', textAlign: 'center' }}>
+                    1
+                  </td>
+                  <td style={{ padding: '10px', borderBottom: '1px solid #e2e8f0', fontWeight: 700, color: '#0f172a' }}>
+                    {isInvoice
+                      ? invoice.title
+                      : `Paket Tour ${proforma.tourName} (${proforma.tourCode})`}
+                  </td>
+                  <td
+                    style={{
+                      padding: '10px',
+                      borderBottom: '1px solid #e2e8f0',
+                      textAlign: 'center',
+                      fontFamily: 'monospace',
+                      fontWeight: 700
+                    }}
+                  >
+                    {isInvoice ? invoice.items?.[0]?.qty || 1 : proforma.seats}
+                  </td>
+                  <td
+                    style={{
+                      padding: '10px',
+                      borderBottom: '1px solid #e2e8f0',
+                      textAlign: 'right',
+                      fontFamily: 'monospace'
+                    }}
+                  >
+                    {formatRupiah(
+                      isInvoice
+                        ? invoice.items?.[0]?.unitPrice || invoice.dpp
+                        : proforma.basePricePerPax
+                    )}
+                  </td>
+                  <td
+                    style={{
+                      padding: '10px',
+                      borderBottom: '1px solid #e2e8f0',
+                      textAlign: 'right',
+                      fontFamily: 'monospace',
+                      fontWeight: 700
+                    }}
+                  >
+                    {formatRupiah(initialTotalVal)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {/* Ringkasan Pembayaran (Kiri: Rekening & Termin | Kanan: Rincian Total) */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1.15fr 0.85fr', gap: '18px', alignItems: 'start' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {/* Rekening Pembayaran */}
+                <div
+                  style={{
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '10px',
+                    padding: '10px 12px'
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      textTransform: 'uppercase',
+                      color: '#334155',
+                      marginBottom: '4px'
+                    }}
+                  >
+                    Rekening Pembayaran Resmi
+                  </div>
+                  {selectedBank ? (
+                    <div style={{ fontSize: '11.5px', lineHeight: 1.5 }}>
+                      <div>
+                        <strong>{selectedBank.bankName}</strong>
+                        {selectedBank.branch ? ` (${selectedBank.branch})` : ''}
+                      </div>
+                      <div
+                        style={{
+                          fontFamily: 'monospace',
+                          fontWeight: 800,
+                          fontSize: '12.5px',
+                          color: '#0f172a'
+                        }}
+                      >
+                        No. Rek: {selectedBank.accountNumber}
+                      </div>
+                      <div>a.n. {selectedBank.accountHolder || company.name}</div>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '11px', fontFamily: 'monospace', color: '#334155' }}>
+                      {proforma?.bankInfo || '-'}
+                    </div>
+                  )}
+                </div>
+
+                {/* Termin & Catatan */}
+                {!isInvoice && (
+                  <div
+                    style={{
+                      background: '#eef2ff',
+                      border: '1px solid #c7d2fe',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      fontSize: '11px'
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, color: '#312e81', marginBottom: '2px' }}>
+                      Termin Pembayaran
+                    </div>
+                    <div style={{ color: '#334155' }}>
+                      {proforma.paymentTermType === 'DP_REQUIRED'
+                        ? `Syarat DP ${proforma.dpPercent}% (${formatRupiah(proforma.dpAmount)}) sebelum penerbitan Sales Invoice.`
+                        : 'Sales Invoice dapat diterbitkan setelah persetujuan klien (tanpa syarat DP).'}
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    background: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    borderRadius: '10px',
+                    padding: '9px 12px',
+                    fontSize: '10.5px',
+                    color: '#78350f'
+                  }}
+                >
+                  <strong>Catatan:</strong>{' '}
+                  {isInvoice
+                    ? 'Pembayaran sebelum layanan tour selesai dicatat sebagai Kewajiban Kontrak / Pendapatan Diterima di Muka dan diakui sebagai pendapatan saat tour selesai diverifikasi.'
+                    : proforma.notes}
+                </div>
+              </div>
+
+              {/* Box Total */}
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '12px 14px'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
+                  <span style={{ color: '#64748b' }}>Total Harga Awal</span>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                    {formatRupiah(initialTotalVal)}
+                  </span>
+                </div>
+
+                {discountVal > 0 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      padding: '3px 0',
+                      color: '#be123c'
+                    }}
+                  >
+                    <span>Diskon Disetujui</span>
+                    <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                      - {formatRupiah(discountVal)}
+                    </span>
+                  </div>
+                )}
+
+                {additionalFeeVal > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
+                    <span style={{ color: '#475569' }}>Biaya Tambahan</span>
+                    <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                      + {formatRupiah(additionalFeeVal)}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '6px 0 3px',
+                    marginTop: '4px',
+                    borderTop: '1px solid #cbd5e1'
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: '#334155' }}>Subtotal / DPP</span>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{formatRupiah(dppVal)}</span>
+                </div>
+
+                {taxAmountVal > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
+                    <span style={{ color: '#64748b' }}>PPN ({taxRateVal}%)</span>
+                    <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                      {formatRupiah(taxAmountVal)}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '8px 0 4px',
+                    marginTop: '6px',
+                    borderTop: '2px solid #0f172a',
+                    fontSize: '13.5px',
+                    fontWeight: 900,
+                    color: '#0f172a'
+                  }}
+                >
+                  <span>TOTAL TAGIHAN</span>
+                  <span style={{ fontFamily: 'monospace', color: '#047857' }}>
+                    {formatRupiah(grandTotalVal)}
+                  </span>
+                </div>
+
+                {isInvoice && (
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        padding: '3px 0',
+                        color: '#047857',
+                        fontSize: '11px'
+                      }}
+                    >
+                      <span>Terbayar / Alokasi DP</span>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>
+                        {formatRupiah(invoice.paidAmount)}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        padding: '3px 0',
+                        color: '#be123c',
+                        fontWeight: 800,
+                        fontSize: '12px'
+                      }}
+                    >
+                      <span>Sisa Piutang</span>
+                      <span style={{ fontFamily: 'monospace' }}>
+                        {formatRupiah(invoice.remainingAmount)}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Blok Tanda Tangan & Persetujuan Klien */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '32px',
+                marginTop: '28px',
+                paddingTop: '14px',
+                borderTop: '1px dashed #cbd5e1',
+                textAlign: 'center'
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '11px', color: '#475569' }}>Disetujui Oleh Klien,</div>
+                <div style={{ height: '54px' }} />
+                <div style={{ fontWeight: 700, borderTop: '1px solid #94a3b8', display: 'inline-block', minWidth: '170px', paddingTop: '4px' }}>
+                  {isInvoice ? invoice.customerName : proforma.customerName}
+                </div>
+              </div>
+              <div>
+                <div style={{ fontSize: '11px', color: '#475569' }}>
+                  Hormat Kami, {company.name || 'Finance & Commercial'}
+                </div>
+                {company.signatureDataUrl ? (
+                  <img
+                    src={company.signatureDataUrl}
+                    alt="Signature"
+                    style={{ height: '50px', margin: '2px auto', objectFit: 'contain' }}
+                  />
+                ) : (
+                  <div style={{ height: '54px' }} />
+                )}
+                <div style={{ fontWeight: 700, borderTop: '1px solid #94a3b8', display: 'inline-block', minWidth: '170px', paddingTop: '4px' }}>
+                  {company.signerName || 'Authorized Signatory'}
+                </div>
+                {company.signerTitle && (
+                  <div style={{ fontSize: '10px', color: '#64748b' }}>{company.signerTitle}</div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Histori Penerbitan & Revisi Proforma (di luar kertas A4) */}
           {!isInvoice && proformaHistory.length > 0 && (
-            <div className="pt-3 border-t border-slate-200 print:hidden">
-              <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5 mb-2">
-                <History className="w-3.5 h-3.5" />
+            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs mx-auto max-w-[794px]">
+              <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5 mb-2">
+                <History className="w-3.5 h-3.5 text-indigo-600" />
                 Histori Penerbitan & Revisi Proforma ({proformaHistory.length})
               </div>
-              <div className="space-y-1 max-h-32 overflow-y-auto">
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
                 {proformaHistory.map((h, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-[11px] bg-slate-50 px-2.5 py-1.5 rounded-lg border border-slate-100">
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between text-[11px] bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-100"
+                  >
                     <div>
                       <span className="font-mono font-bold text-slate-800">{h.proformaNumber}</span>
                       <span className="mx-1.5 text-slate-400">•</span>
@@ -289,4 +715,6 @@ export default function ProformaInvoiceModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
