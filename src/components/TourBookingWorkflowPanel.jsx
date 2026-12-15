@@ -14,6 +14,7 @@ import {
   Clock
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
+import { filterCashBankAccounts } from '../lib/paymentService';
 import {
   PAYMENT_TERM_OPTIONS,
   DEFAULT_TOUR_COA,
@@ -135,7 +136,7 @@ export default function TourBookingWorkflowPanel({
   };
 
   const cashBankAccounts = useMemo(
-    () => coaList.filter(c => c.code === '1-1001' || c.code === '1-1002' || (c.name || '').toLowerCase().includes('bank') || (c.name || '').toLowerCase().includes('kas')),
+    () => filterCashBankAccounts(coaList),
     [coaList]
   );
 

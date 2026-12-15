@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, CreditCard, AlertCircle, CheckCircle2, Plus, Trash2, Lock } from 'lucide-react';
-import { createTwoStepPayment } from '../lib/databaseService';
+import { createTwoStepPayment, saveCOAAccount, recordAuditLog } from '../lib/databaseService';
 import {
   generatePaymentNumber,
   validatePeriodNotLocked,
-  getActiveAllocatedAmount
+  getActiveAllocatedAmount,
+  filterCashBankAccounts
 } from '../lib/paymentService';
 
 const formatRp = (val) => `Rp ${Math.round(Number(val) || 0).toLocaleString('id-ID')}`;
@@ -25,6 +26,7 @@ export default function CreatePaymentModal({
   journalSequences = [],
   accountingPeriods = [],
   currentUser = null,
+  onCoaAdded,
   onSuccess,
   showToast
 }) {
@@ -40,19 +42,100 @@ export default function CreatePaymentModal({
   const [extraInvoiceId, setExtraInvoiceId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [localAddedCoa, setLocalAddedCoa] = useState([]);
+  const [showQuickCoa, setShowQuickCoa] = useState(false);
+  const [quickCoaType, setQuickCoaType] = useState('bank');
+  const [quickCoaCode, setQuickCoaCode] = useState('');
+  const [quickCoaName, setQuickCoaName] = useState('');
+  const [isSavingCoa, setIsSavingCoa] = useState(false);
 
-  // Filter akun Kas / Bank aktif dari COA
-  const cashBankAccounts = useMemo(() => {
-    const activeAssets = (coaList || []).filter(
-      (c) => c.isActive !== false && c.category === 'Aset'
-    );
-    const filtered = activeAssets.filter((c) => {
-      const n = String(c.name || '').toLowerCase();
-      const code = String(c.code || '');
-      return code.startsWith('1-10') || code.startsWith('1-11') || n.includes('kas') || n.includes('bank');
-    });
-    return filtered.length > 0 ? filtered : activeAssets;
-  }, [coaList]);
+  const mergedCoaList = useMemo(() => {
+    const base = Array.isArray(coaList) ? coaList : [];
+    if (localAddedCoa.length === 0) return base;
+    const existingCodes = new Set(base.map((c) => c.code));
+    const extras = localAddedCoa.filter((c) => !existingCodes.has(c.code));
+    return [...base, ...extras];
+  }, [coaList, localAddedCoa]);
+
+  // Filter akun Kas / Bank aktif dari COA (mendukung category 'Asset' maupun 'Aset')
+  const cashBankAccounts = useMemo(
+    () => filterCashBankAccounts(mergedCoaList),
+    [mergedCoaList]
+  );
+
+  const suggestNextCashBankCode = (type = 'bank') => {
+    const basePrefix = type === 'kas' ? '1-1001' : '1-1002';
+    const existingCodes = new Set(mergedCoaList.map((c) => String(c.code || '').trim().toLowerCase()));
+    if (!existingCodes.has(basePrefix.toLowerCase())) return basePrefix;
+    for (let i = 1; i <= 99; i++) {
+      const candidate = `${basePrefix}-${String(i).padStart(2, '0')}`;
+      if (!existingCodes.has(candidate.toLowerCase())) return candidate;
+    }
+    return `${basePrefix}-${Date.now().toString().slice(-3)}`;
+  };
+
+  const handleOpenQuickCoa = () => {
+    const defaultType = paymentMethod === 'kas' ? 'kas' : 'bank';
+    setQuickCoaType(defaultType);
+    setQuickCoaCode(suggestNextCashBankCode(defaultType));
+    setQuickCoaName(defaultType === 'kas' ? 'Kas Operasional' : 'Bank BCA ');
+    setShowQuickCoa(true);
+    setErrorMsg('');
+  };
+
+  const handleSaveQuickCoa = async () => {
+    const cleanCode = String(quickCoaCode || '').trim();
+    const cleanName = String(quickCoaName || '').trim();
+    if (!cleanCode || !cleanName) {
+      setErrorMsg('Kode akun dan nama akun Kas/Bank baru wajib diisi.');
+      return;
+    }
+    const dup = mergedCoaList.find((c) => String(c.code || '').trim().toLowerCase() === cleanCode.toLowerCase());
+    if (dup) {
+      setErrorMsg(`Kode akun "${cleanCode}" sudah digunakan oleh "${dup.name}".`);
+      return;
+    }
+    setIsSavingCoa(true);
+    try {
+      const newAcc = {
+        id: cleanCode,
+        code: cleanCode,
+        name: cleanName,
+        category: 'Asset',
+        subCategory: 'Kas & Bank',
+        normalBalance: 'Debit',
+        level: 3,
+        parentCode: quickCoaType === 'kas' ? '1-1001' : '1-1002',
+        balance: 0,
+        isActive: true
+      };
+      await saveCOAAccount(newAcc);
+      await recordAuditLog({
+        userId: currentUser?.id || null,
+        userName: currentUser?.fullName || 'Finance',
+        action: 'CREATE_COA_QUICK_ADD',
+        entityType: 'coa',
+        entityId: cleanCode,
+        referenceNo: cleanCode,
+        afterData: newAcc,
+        reason: `Quick Add Akun Kas/Bank (${cleanCode} - ${cleanName})`
+      });
+      setLocalAddedCoa((prev) => [...prev, newAcc]);
+      setCashAccountCode(cleanCode);
+      setShowQuickCoa(false);
+      setErrorMsg('');
+      if (onCoaAdded) {
+        await onCoaAdded(newAcc);
+      }
+      if (showToast) {
+        showToast(`Akun ${cleanCode} - ${cleanName} berhasil ditambahkan ke Master COA & dipilih.`, 'success');
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal menyimpan akun Kas/Bank baru.');
+    } finally {
+      setIsSavingCoa(false);
+    }
+  };
 
   // Hitung sisa tagihan aktual tiap invoice
   const getInvoiceMeta = (inv) => {
@@ -93,6 +176,7 @@ export default function CreatePaymentModal({
     setNotes(defaultNotes || '');
     setErrorMsg('');
     setExtraInvoiceId('');
+    setShowQuickCoa(false);
 
     if (Array.isArray(initialInvoices) && initialInvoices.length > 0) {
       const rows = initialInvoices
@@ -125,6 +209,16 @@ export default function CreatePaymentModal({
       setAllocRows([]);
     }
   }, [isOpen, initialInvoice?.id, initialInvoices, defaultNotes, paymentType]);
+
+  // Jika daftar COA baru termuat setelah modal terbuka dan akun belum terpilih, pilih otomatis
+  useEffect(() => {
+    if (!isOpen || cashAccountCode || cashBankAccounts.length === 0) return;
+    const match =
+      paymentMethod === 'kas'
+        ? cashBankAccounts.find((c) => /kas|petty/i.test(c.name || ''))
+        : cashBankAccounts.find((c) => /bank|bca|mandiri|bni|bri|bsi|cimb/i.test(c.name || ''));
+    setCashAccountCode((match || cashBankAccounts[0])?.code || '');
+  }, [isOpen, cashAccountCode, cashBankAccounts, paymentMethod]);
 
   // Update auto number when date changes (only if user hasn't heavily customized or still matches pattern)
   const handleDateChange = (newDate) => {
@@ -260,7 +354,7 @@ export default function CreatePaymentModal({
         notes: notes.trim(),
         allocations: parsedAllocations,
         currentUser,
-        coaList,
+        coaList: mergedCoaList,
         coaMappings,
         taxSettings
       });
@@ -371,7 +465,15 @@ export default function CreatePaymentModal({
               </label>
               <select
                 value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value)}
+                onChange={(e) => {
+                  const nextMethod = e.target.value;
+                  setPaymentMethod(nextMethod);
+                  const preferred =
+                    nextMethod === 'kas'
+                      ? cashBankAccounts.find((c) => c.code.startsWith('1-1001') || /\bkas\b|petty/i.test(c.name || ''))
+                      : cashBankAccounts.find((c) => c.code.startsWith('1-1002') || /bank|bca|mandiri|bni|bri|bsi|cimb/i.test(c.name || ''));
+                  if (preferred) setCashAccountCode(preferred.code);
+                }}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-500 bg-white"
               >
                 <option value="bank">Transfer Bank</option>
@@ -380,9 +482,20 @@ export default function CreatePaymentModal({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                Akun Kas / Bank <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-600">
+                  Akun Kas / Bank <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => (showQuickCoa ? setShowQuickCoa(false) : handleOpenQuickCoa())}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:text-indigo-800 cursor-pointer"
+                  title="Tambah rekening bank atau akun kas baru langsung ke Master COA"
+                >
+                  <Plus className="w-3 h-3" />
+                  {showQuickCoa ? 'Tutup' : 'Tambah Akun Kas/Bank'}
+                </button>
+              </div>
               <select
                 value={cashAccountCode}
                 onChange={(e) => setCashAccountCode(e.target.value)}
@@ -395,6 +508,75 @@ export default function CreatePaymentModal({
                   </option>
                 ))}
               </select>
+
+              {showQuickCoa && (
+                <div className="mt-2 p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-indigo-900">
+                      Tambah Akun Kas / Bank Baru (Tersimpan ke Master COA)
+                    </span>
+                    <div className="inline-flex rounded-lg border border-indigo-200 bg-white p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickCoaType('bank');
+                          setQuickCoaCode(suggestNextCashBankCode('bank'));
+                        }}
+                        className={`px-2 py-0.5 rounded font-semibold ${
+                          quickCoaType === 'bank' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Bank
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickCoaType('kas');
+                          setQuickCoaCode(suggestNextCashBankCode('kas'));
+                        }}
+                        className={`px-2 py-0.5 rounded font-semibold ${
+                          quickCoaType === 'kas' ? 'bg-indigo-600 text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        Kas
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={quickCoaCode}
+                      onChange={(e) => setQuickCoaCode(e.target.value)}
+                      placeholder="1-1002-01"
+                      className="col-span-4 px-2.5 py-1.5 text-xs font-mono border border-indigo-200 rounded-lg bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={quickCoaName}
+                      onChange={(e) => setQuickCoaName(e.target.value)}
+                      placeholder="Contoh: Bank BCA - 5420192811"
+                      className="col-span-8 px-2.5 py-1.5 text-xs border border-indigo-200 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickCoa(false)}
+                      className="px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingCoa}
+                      onClick={handleSaveQuickCoa}
+                      className="px-3 py-1 text-[11px] font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
+                    >
+                      {isSavingCoa ? 'Menyimpan...' : 'Simpan & Pilih Akun'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

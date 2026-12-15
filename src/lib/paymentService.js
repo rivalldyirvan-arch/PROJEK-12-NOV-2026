@@ -8,6 +8,42 @@
 
 import { getPeriodCodeFromDate } from './accountingService.js';
 
+/**
+ * Filter daftar akun Kas & Bank aktif dari Master COA secara akurat.
+ * Mendukung kategori 'Asset' (standar DB) maupun 'Aset', termasuk sub-rekening
+ * seperti 1-1002-01 Bank BCA, Bank Mandiri, Petty Cash, dsb., tanpa mencampur
+ * akun Piutang, Pajak Dibayar Dimuka, Hutang Bank, atau Beban Bank.
+ */
+export function filterCashBankAccounts(coaList = []) {
+  const activeAssets = (coaList || []).filter(
+    (c) => c && c.isActive !== false && (c.category === 'Asset' || c.category === 'Aset')
+  );
+
+  const cashBankRegex = /\b(kas|bank|petty\s*cash|rekening|giro|tabungan|bca|mandiri|bni|bri|bsi|cimb|permata|danamon|ocbc|panin|maybank|btn)\b/i;
+
+  const filtered = activeAssets.filter((c) => {
+    const code = String(c.code || '').trim();
+    const name = String(c.name || '').trim();
+    const sub = String(c.subCategory || '').trim().toLowerCase();
+    return (
+      sub === 'kas & bank' ||
+      sub === 'kas dan bank' ||
+      code === '1-1001' ||
+      code === '1-1002' ||
+      code.startsWith('1-1001-') ||
+      code.startsWith('1-1002-') ||
+      code.startsWith('1-1001.') ||
+      code.startsWith('1-1002.') ||
+      code.startsWith('1101') ||
+      code.startsWith('1102') ||
+      cashBankRegex.test(name)
+    );
+  });
+
+  const result = filtered.length > 0 ? filtered : activeAssets;
+  return [...result].sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
+}
+
 export const DEFAULT_PAYMENT_SEQUENCES = [
   {
     id: 'seq-pay-out',

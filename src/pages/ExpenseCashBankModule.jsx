@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { formatRupiah, formatDateIndo } from '../lib/taxRules';
 import { saveOperationalExpense, saveCashBankTransaction } from '../lib/databaseService';
+import { filterCashBankAccounts } from '../lib/paymentService';
 import { useAuth } from '../lib/authContext';
 import SearchableSelect from '../components/SearchableSelect';
 
@@ -54,7 +55,7 @@ export default function ExpenseCashBankModule({
   });
 
   const cashBankAccounts = useMemo(
-    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code === '1-1001' || c.code === '1-1002' || c.code.startsWith('110')),
+    () => filterCashBankAccounts(coaList),
     [coaList]
   );
 

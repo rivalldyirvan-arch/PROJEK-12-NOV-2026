@@ -46,7 +46,7 @@ import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
 import CreatePaymentModal from '../components/CreatePaymentModal';
 import PaymentDetailModal from '../components/PaymentDetailModal';
-import { getInvoicePaymentsList, validateInvoiceCanBeDeletedOrVoided } from '../lib/paymentService';
+import { getInvoicePaymentsList, validateInvoiceCanBeDeletedOrVoided, filterCashBankAccounts } from '../lib/paymentService';
 import SearchableSelect from '../components/SearchableSelect';
 import HierarchicalCoaSelect from '../components/HierarchicalCoaSelect';
 import { COMMON_UNITS, PRODUCT_CATEGORIES } from './ProductModule';
@@ -880,22 +880,29 @@ export default function PurchaseModule({
     });
   };
 
-  // Master Kas & Bank List from COA
+  // Master Kas & Bank List from COA (sinkron penuh dengan filterCashBankAccounts)
+  const allCashBankAccounts = useMemo(() => filterCashBankAccounts(coaList), [coaList]);
+
   const kasAccounts = useMemo(() => {
-    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1001' || a.name.toLowerCase().includes('kas')));
+    const list = allCashBankAccounts.filter(
+      (a) => a.code === '1-1001' || a.code.startsWith('1-1001-') || a.code.startsWith('1-1001.') || a.code.startsWith('1101') || /\bkas\b|petty\s*cash/i.test(a.name || '')
+    );
     if (list.length > 0) return list;
-    return [
-      { id: '1-1001', code: '1-1001', name: 'Kas', balance: 0 }
-    ];
-  }, [coaList]);
+    return allCashBankAccounts.length > 0 ? allCashBankAccounts : [{ id: '1-1001', code: '1-1001', name: 'Kas', balance: 0 }];
+  }, [allCashBankAccounts]);
 
   const bankAccounts = useMemo(() => {
-    const list = coaList.filter(a => (a.subCategory === 'Kas & Bank' || a.category === 'Asset') && (a.code === '1-1002' || a.name.toLowerCase().includes('bank')));
+    const list = allCashBankAccounts.filter(
+      (a) =>
+        a.code === '1-1002' ||
+        a.code.startsWith('1-1002-') ||
+        a.code.startsWith('1-1002.') ||
+        a.code.startsWith('1102') ||
+        /\b(bank|rekening|giro|tabungan|bca|mandiri|bni|bri|bsi|cimb|permata|danamon|ocbc|panin|maybank|btn)\b/i.test(a.name || '')
+    );
     if (list.length > 0) return list;
-    return [
-      { id: '1-1002', code: '1-1002', name: 'Bank', balance: 0 }
-    ];
-  }, [coaList]);
+    return allCashBankAccounts.length > 0 ? allCashBankAccounts : [{ id: '1-1002', code: '1-1002', name: 'Bank', balance: 0 }];
+  }, [allCashBankAccounts]);
 
   // Grouped by Vendor for Summary View
   const groupedVendors = useMemo(() => {
@@ -980,8 +987,8 @@ export default function PurchaseModule({
       paymentDate: new Date().toISOString().slice(0, 10),
       referenceNo: generatedRef,
       paymentMethod: 'Bank',
-      kasCode: kasAccounts[0]?.code || '1101',
-      bankCode: bankAccounts[0]?.code || '1102',
+      kasCode: kasAccounts[0]?.code || '1-1001',
+      bankCode: bankAccounts[0]?.code || '1-1002',
       useExactAmount: true,
       actualPaidInput: String(totalDue),
       depositToUseInput: String(Math.min(availableDep, totalDue)),
@@ -1446,7 +1453,7 @@ export default function PurchaseModule({
     }
 
     // 3. Kredit: Kas & Bank (Pembayaran Net)
-    const payCoaCode = lastPayment?.accountCode || '1102';
+    const payCoaCode = lastPayment?.accountCode || '1-1002';
     const payCoa = coaList.find(c => c.code === payCoaCode) || {
       code: payCoaCode,
       name: lastPayment?.accountName || 'Bank BCA Operasional'
@@ -2629,6 +2636,9 @@ export default function PurchaseModule({
         journalSequences={journalSequences}
         accountingPeriods={accountingPeriods}
         currentUser={currentUser}
+        onCoaAdded={async () => {
+          if (onRefresh) await onRefresh();
+        }}
         onSuccess={async () => {
           if (onRefresh) await onRefresh();
         }}

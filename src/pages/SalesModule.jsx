@@ -36,7 +36,8 @@ import {
 } from '../lib/billingSummaryService';
 import {
   getInvoicePaymentsList,
-  validateInvoiceCanBeDeletedOrVoided
+  validateInvoiceCanBeDeletedOrVoided,
+  filterCashBankAccounts
 } from '../lib/paymentService';
 import {
   loadInvoiceTemplateSettings,
@@ -187,7 +188,7 @@ export default function SalesModule({
   const invTotal = invDpp + invPpn;
 
   const cashBankAccounts = useMemo(
-    () => coaList.filter(c => c.subCategory === 'Kas & Bank' || c.code === '1-1001' || c.code === '1-1002' || c.code.startsWith('110')),
+    () => filterCashBankAccounts(coaList),
     [coaList]
   );
 
@@ -1361,6 +1362,9 @@ export default function SalesModule({
         journalSequences={journalSequences}
         accountingPeriods={accountingPeriods}
         currentUser={currentUser}
+        onCoaAdded={async () => {
+          if (onRefresh) await onRefresh();
+        }}
         onSuccess={async () => {
           if (onRefresh) await onRefresh();
           await loadBillingSummaries();

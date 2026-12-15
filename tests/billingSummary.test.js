@@ -12,6 +12,7 @@ if (!globalThis.localStorage) {
 }
 
 import { INITIAL_COA } from '../src/lib/initialData.js';
+import { filterCashBankAccounts } from '../src/lib/paymentService.js';
 import { saveSalesInvoice, fetchJournalEntries, fetchSalesInvoices, createTwoStepPayment } from '../src/lib/databaseService.js';
 import {
   generateBillingSummaryNumber,
@@ -210,5 +211,26 @@ describe('Billing Summary (Pengelompokan Multi-Invoice Penagihan)', () => {
     assert.equal(fullEnriched.totalPaid, 8330000);
     assert.equal(fullEnriched.totalRemaining, 0);
     assert.equal(fullEnriched.computedStatus, 'Lunas');
+  });
+
+  it('4. filterCashBankAccounts menampilkan akun Kas (1-1001), Bank (1-1002), & sub-rekening Bank BCA tanpa mencampur Piutang/Hutang Bank', () => {
+    const customCoa = [
+      ...INITIAL_COA,
+      { id: '1-1002-01', code: '1-1002-01', name: 'Bank BCA - 5420192811', category: 'Asset', subCategory: 'Kas & Bank', normalBalance: 'Debit', isActive: true },
+      { id: '1-1002-02', code: '1-1002-02', name: 'Bank Mandiri Operasional', category: 'Aset', subCategory: 'Aset Lancar', normalBalance: 'Debit', isActive: true }
+    ];
+    const cashBanks = filterCashBankAccounts(customCoa);
+    const codes = cashBanks.map((c) => c.code);
+
+    assert.ok(codes.includes('1-1001'), '1-1001 Kas wajib muncul');
+    assert.ok(codes.includes('1-1002'), '1-1002 Bank wajib muncul');
+    assert.ok(codes.includes('1-1002-01'), 'Sub-rekening Bank BCA wajib muncul');
+    assert.ok(codes.includes('1-1002-02'), 'Kategori Aset (Indonesia) juga didukung');
+
+    // Tidak boleh tercampur Piutang Usaha, Pajak Dibayar Dimuka, Hutang Bank, atau Beban Admin Bank
+    assert.ok(!codes.includes('1-1003'), 'Piutang Usaha tidak boleh muncul di dropdown Kas/Bank');
+    assert.ok(!codes.includes('1-1008'), 'Pajak Dibayar Dimuka tidak boleh muncul');
+    assert.ok(!codes.includes('2-1501'), 'Hutang Bank tidak boleh muncul');
+    assert.ok(!codes.includes('7-1002'), 'Beban Administrasi Bank tidak boleh muncul');
   });
 });

@@ -21,6 +21,7 @@ import {
   DEFAULT_PAYROLL_SETTINGS,
   calculateEmployeePayrollSlip
 } from '../lib/payrollService';
+import { filterCashBankAccounts } from '../lib/paymentService';
 import {
   saveEmployee,
   deleteEmployee,
@@ -103,11 +104,10 @@ export default function EmployeePayrollModule({
     if (payrollSettings) setCfgForm(payrollSettings);
   }, [payrollSettings]);
 
-  const cashBankAccounts = useMemo(() => {
-    const active = (coaList || []).filter(c => c.isActive !== false && c.category === 'Asset');
-    const filtered = active.filter(c => c.code.startsWith('1-10') || /kas|bank/i.test(c.name || ''));
-    return filtered.length > 0 ? filtered : active;
-  }, [coaList]);
+  const cashBankAccounts = useMemo(
+    () => filterCashBankAccounts(coaList),
+    [coaList]
+  );
 
   const activeEmployees = useMemo(() => (employees || []).filter(e => e.isActive !== false), [employees]);
   const activeLoans = useMemo(() => (employeeLoans || []).filter(l => l.status === 'Active' && Number(l.remainingAmount) > 0), [employeeLoans]);
