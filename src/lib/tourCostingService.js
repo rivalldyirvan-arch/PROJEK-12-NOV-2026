@@ -19,6 +19,61 @@ export const COSTING_METHODS = [
   { value: 'Fixed', label: 'Fixed Cost (Tetap)' }
 ];
 
+export const BUDGET_CURRENCIES = [
+  { code: 'IDR', label: 'IDR - Rupiah', defaultRate: 1 },
+  { code: 'USD', label: 'USD - US Dollar', defaultRate: 16200 },
+  { code: 'CNY', label: 'CNY - Yuan / RMB', defaultRate: 2250 },
+  { code: 'EUR', label: 'EUR - Euro', defaultRate: 17500 },
+  { code: 'JPY', label: 'JPY - Yen Jepang', defaultRate: 108 },
+  { code: 'SGD', label: 'SGD - Dollar Singapura', defaultRate: 12100 },
+  { code: 'MYR', label: 'MYR - Ringgit Malaysia', defaultRate: 3650 },
+  { code: 'THB', label: 'THB - Baht Thailand', defaultRate: 475 },
+  { code: 'KRW', label: 'KRW - Won Korea', defaultRate: 11.5 },
+  { code: 'SAR', label: 'SAR - Riyal Saudi', defaultRate: 4320 },
+  { code: 'AED', label: 'AED - Dirham UAE', defaultRate: 4410 },
+  { code: 'AUD', label: 'AUD - Dollar Australia', defaultRate: 10500 },
+  { code: 'GBP', label: 'GBP - Poundsterling', defaultRate: 20500 },
+  { code: 'HKD', label: 'HKD - Dollar Hong Kong', defaultRate: 2080 },
+  { code: 'TWD', label: 'TWD - Dollar Taiwan', defaultRate: 500 },
+  { code: 'CHF', label: 'CHF - Franc Swiss', defaultRate: 18400 },
+  { code: 'TRY', label: 'TRY - Lira Turki', defaultRate: 470 },
+  { code: 'VND', label: 'VND - Dong Vietnam', defaultRate: 0.64 }
+];
+
+/**
+ * Hitung Harga Satuan dalam IDR untuk 1 baris komponen biaya Budget Tour.
+ * - Jika currency === 'IDR': menggunakan unitPrice langsung (exchangeRate = 1).
+ * - Jika mata uang asing (USD, CNY, EUR, dll.): unitPrice = round(foreignUnitPrice * exchangeRate).
+ */
+export function resolveBudgetLineUnitPriceIdr(line = {}) {
+  const currency = String(line?.currency || 'IDR').trim().toUpperCase() || 'IDR';
+  if (currency === 'IDR') {
+    const idrPrice = Number(line?.unitPrice) || 0;
+    return {
+      currency: 'IDR',
+      isForeign: false,
+      foreignUnitPrice: idrPrice,
+      exchangeRate: 1,
+      unitPrice: idrPrice
+    };
+  }
+
+  const hasForeignFields = line?.foreignUnitPrice !== undefined || line?.exchangeRate !== undefined;
+  const foreignUnitPrice = Number(line?.foreignUnitPrice) || 0;
+  const exchangeRate = Number(line?.exchangeRate) || 0;
+  const computedIdr = hasForeignFields
+    ? Math.round(foreignUnitPrice * exchangeRate)
+    : Number(line?.unitPrice) || 0;
+
+  return {
+    currency,
+    isForeign: true,
+    foreignUnitPrice,
+    exchangeRate,
+    unitPrice: computedIdr
+  };
+}
+
 export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPercent = 25) {
   const safePax = Math.max(1, Number(paxCount) || 1);
   const marginPct = Number(targetMarginPercent) || 0;
@@ -33,7 +88,8 @@ export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPe
     const qty = Number(line.qty) || 0;
     const isRoom = method === 'Per Room';
     const nights = isRoom ? Math.max(1, Number(line.nights) || 1) : 1;
-    const unitPrice = Number(line.unitPrice) || 0;
+    const fx = resolveBudgetLineUnitPriceIdr(line);
+    const unitPrice = fx.unitPrice;
 
     let lineTotal = 0;
     let lineModalPerPax = 0;
@@ -64,6 +120,7 @@ export function calculateBudgetSummary(lines = [], paxCount = 25, targetMarginPe
 
     return {
       ...line,
+      ...fx,
       nights,
       lineTotal,
       lineModalPerPax

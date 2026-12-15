@@ -25,6 +25,7 @@ import {
 import {
   TOUR_STATUSES,
   COSTING_METHODS,
+  BUDGET_CURRENCIES,
   calculateBudgetSummary,
   buildTourAnalytics
 } from '../lib/tourCostingService';
@@ -46,6 +47,37 @@ const formatThousandId = (val) => {
 const parseDigitsOnly = (raw) => {
   const digits = String(raw ?? '').replace(/\D/g, '');
   return digits ? Number(digits) : 0;
+};
+
+/**
+ * Format angka Indonesia yang mendukung pemisah ribuan titik (16.250) sekaligus
+ * desimal koma (125,50 atau 11,5) untuk input Harga Valas & Kurs.
+ */
+const formatFxInputDisplay = (numVal, rawDraft) => {
+  if (rawDraft !== undefined && rawDraft !== null) {
+    return rawDraft;
+  }
+  const n = Number(numVal) || 0;
+  if (n === 0) return '0';
+  return n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+};
+
+const parseFxInput = (rawStr) => {
+  const s = String(rawStr ?? '').trim();
+  if (!s) return { num: 0, display: '' };
+  // Izinkan angka dan koma sebagai desimal Indonesia; titik dianggap pemisah ribuan
+  const cleaned = s.replace(/\./g, '').replace(/[^0-9,]/g, '');
+  const parts = cleaned.split(',');
+  const intDigits = parts[0].replace(/^0+(?=\d)/, '') || '0';
+  const formattedInt = (Number(intDigits) || 0).toLocaleString('id-ID');
+
+  if (parts.length > 1) {
+    const fracDigits = parts.slice(1).join('').slice(0, 4);
+    const num = Number(`${intDigits}.${fracDigits || '0'}`) || 0;
+    return { num, display: `${formattedInt},${fracDigits}` };
+  }
+  const num = Number(intDigits) || 0;
+  return { num, display: formattedInt };
 };
 
 export default function TourModule({
@@ -164,6 +196,7 @@ export default function TourModule({
 
   const [budgetDraft, setBudgetDraft] = useState(null);
   const [recentlyAddedLineId, setRecentlyAddedLineId] = useState(null);
+  const [fxDraftMap, setFxDraftMap] = useState({});
   const budgetRowRefs = useRef({});
   const activeBudget = budgetDraft && budgetDraft.tourCode === selectedTour?.tourCode ? budgetDraft : currentBudget;
 
@@ -307,6 +340,9 @@ export default function TourModule({
       costingMethod: 'Per Pax',
       qty: activeBudget.paxCount || selectedTour?.quota || 25,
       nights: 1,
+      currency: 'IDR',
+      foreignUnitPrice: 0,
+      exchangeRate: 1,
       unitPrice: 0
     };
     setBudgetDraft({
@@ -333,22 +369,75 @@ export default function TourModule({
       }
     } else if (field === 'nights') {
       updatedLine.nights = Math.max(1, Number(val) || 1);
+    } else if (field === 'currency') {
+      const nextCurr = String(val || 'IDR').toUpperCase();
+      updatedLine.currency = nextCurr;
+      if (nextCurr === 'IDR') {
+        updatedLine.exchangeRate = 1;
+        updatedLine.foreignUnitPrice = Number(updatedLine.unitPrice) || 0;
+      } else {
+        // Gunakan kurs dari baris mata uang serupa di budget ini jika sudah ada, atau default kurs referensi
+        const peerWithSameCurr = lines.find(
+          (l, i) => i !== idx && String(l.currency || '').toUpperCase() === nextCurr && Number(l.exchangeRate) > 0
+        );
+        const defaultCfg = BUDGET_CURRENCIES.find((c) => c.code === nextCurr);
+        const nextRate = peerWithSameCurr
+          ? Number(peerWithSameCurr.exchangeRate)
+          : (defaultCfg?.defaultRate || 1);
+        const prevWasIdr = String(lines[idx]?.currency || 'IDR').toUpperCase() === 'IDR';
+        const nextForeign = prevWasIdr ? 0 : (Number(updatedLine.foreignUnitPrice) || 0);
+        updatedLine.exchangeRate = nextRate;
+        updatedLine.foreignUnitPrice = nextForeign;
+        updatedLine.unitPrice = Math.round(nextForeign * nextRate);
+      }
+    } else if (field === 'foreignUnitPrice') {
+      const fPrice = Number(val) || 0;
+      const rate = Number(updatedLine.exchangeRate) || 0;
+      updatedLine.foreignUnitPrice = fPrice;
+      updatedLine.unitPrice = Math.round(fPrice * rate);
+    } else if (field === 'exchangeRate') {
+      const rate = Number(val) || 0;
+      const fPrice = Number(updatedLine.foreignUnitPrice) || 0;
+      updatedLine.exchangeRate = rate;
+      updatedLine.unitPrice = Math.round(fPrice * rate);
     }
     lines[idx] = updatedLine;
     setBudgetDraft({ ...activeBudget, tourCode: selectedTour.tourCode, lines });
+  };
+
+  const handleSyncCurrencyRateAcrossBudget = (currencyCode, targetRate) => {
+    const codeUpper = String(currencyCode || '').toUpperCase();
+    const rate = Number(targetRate) || 0;
+    if (!codeUpper || codeUpper === 'IDR' || rate <= 0) return;
+    const lines = (activeBudget.lines || []).map((l) => {
+      if (String(l.currency || 'IDR').toUpperCase() !== codeUpper) return l;
+      const fPrice = Number(l.foreignUnitPrice) || 0;
+      return {
+        ...l,
+        exchangeRate: rate,
+        unitPrice: Math.round(fPrice * rate)
+      };
+    });
+    setBudgetDraft({ ...activeBudget, tourCode: selectedTour.tourCode, lines });
+    showToast?.(`Kurs ${codeUpper} (${rate.toLocaleString('id-ID')}) diterapkan ke semua baris ${codeUpper}.`, 'success');
   };
 
   const handleBudgetProductSelect = (idx, productId) => {
     const prod = mergedProducts.find(p => p.id === productId);
     if (!prod) return;
     const lines = [...(activeBudget.lines || [])];
+    const curr = String(lines[idx]?.currency || 'IDR').toUpperCase();
+    const nextUnitPrice =
+      curr === 'IDR'
+        ? (Number(prod.purchasePrice) || lines[idx].unitPrice || 0)
+        : lines[idx].unitPrice;
     lines[idx] = {
       ...lines[idx],
       productId: prod.id,
       productName: prod.name,
       category: prod.category || lines[idx].category || 'Operasional',
       coaCode: prod.purchaseAccountCode || '5-1009',
-      unitPrice: Number(prod.purchasePrice) || lines[idx].unitPrice || 0
+      unitPrice: nextUnitPrice
     };
     setBudgetDraft({ ...activeBudget, tourCode: selectedTour.tourCode, lines });
   };
@@ -926,11 +1015,14 @@ export default function TourModule({
                       <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] font-bold uppercase">
                         <th className="py-2.5 px-3 min-w-[200px]">Produk / Jasa (Master)</th>
                         <th className="py-2.5 px-3 min-w-[150px]">Vendor</th>
-                        <th className="py-2.5 px-3 min-w-[180px]">Keterangan</th>
+                        <th className="py-2.5 px-3 min-w-[170px]">Keterangan</th>
                         <th className="py-2.5 px-3 min-w-[115px]">Metode Costing</th>
-                        <th className="py-2.5 px-2.5 w-24 text-center">Qty</th>
-                        <th className="py-2.5 px-2.5 w-20 text-center">Malam</th>
-                        <th className="py-2.5 px-3 w-32 text-right">Harga Satuan</th>
+                        <th className="py-2.5 px-2.5 w-20 text-center">Qty</th>
+                        <th className="py-2.5 px-2.5 w-16 text-center">Malam</th>
+                        <th className="py-2.5 px-2.5 min-w-[92px] text-center">Mata Uang</th>
+                        <th className="py-2.5 px-2.5 min-w-[110px] text-right">Harga Valas</th>
+                        <th className="py-2.5 px-2.5 min-w-[105px] text-right">Kurs (IDR)</th>
+                        <th className="py-2.5 px-3 min-w-[135px] text-right">Harga Satuan (IDR)</th>
                         <th className="py-2.5 px-3 text-right">Subtotal</th>
                         <th className="py-2.5 px-3 text-right">Modal/Pax</th>
                         <th className="py-2.5 px-2 w-9"></th>
@@ -940,6 +1032,17 @@ export default function TourModule({
                       {budgetCalc.computedLines.map((line, idx) => {
                         const isRoom = line.costingMethod === 'Per Room';
                         const isNewlyAdded = Boolean(line.id && line.id === recentlyAddedLineId);
+                        const currCode = String(line.currency || 'IDR').toUpperCase();
+                        const isForeign = currCode !== 'IDR';
+                        const rowKey = line.id || String(idx);
+                        const hasDifferentSameCurrRate =
+                          isForeign &&
+                          budgetCalc.computedLines.some(
+                            (other, oIdx) =>
+                              oIdx !== idx &&
+                              String(other.currency || 'IDR').toUpperCase() === currCode &&
+                              Math.abs((Number(other.exchangeRate) || 0) - (Number(line.exchangeRate) || 0)) > 0.0001
+                          );
 
                         return (
                         <tr
@@ -1044,18 +1147,141 @@ export default function TourModule({
                               </span>
                             )}
                           </td>
+                          <td className="py-2 px-2.5 text-center">
+                            <select
+                              value={currCode}
+                              onChange={(e) => {
+                                setFxDraftMap((prev) => {
+                                  const next = { ...prev };
+                                  delete next[`${rowKey}-fx`];
+                                  delete next[`${rowKey}-rate`];
+                                  return next;
+                                });
+                                handleBudgetLineChange(idx, 'currency', e.target.value);
+                              }}
+                              title="Pilih Mata Uang Komponen Biaya"
+                              className={`w-full px-2 py-1.5 text-xs border rounded-lg font-mono font-bold ${
+                                isForeign
+                                  ? 'bg-amber-50 border-amber-300 text-amber-900'
+                                  : 'bg-white border-slate-300 text-slate-700'
+                              }`}
+                            >
+                              {BUDGET_CURRENCIES.map((c) => (
+                                <option key={c.code} value={c.code}>
+                                  {c.code}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            {isForeign ? (
+                              <>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={formatFxInputDisplay(line.foreignUnitPrice, fxDraftMap[`${rowKey}-fx`])}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) => {
+                                    const parsed = parseFxInput(e.target.value);
+                                    setFxDraftMap((prev) => ({ ...prev, [`${rowKey}-fx`]: parsed.display }));
+                                    handleBudgetLineChange(idx, 'foreignUnitPrice', parsed.num);
+                                  }}
+                                  onBlur={() =>
+                                    setFxDraftMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[`${rowKey}-fx`];
+                                      return next;
+                                    })
+                                  }
+                                  placeholder="0"
+                                  title={`Harga Satuan dalam ${currCode} (gunakan koma untuk desimal, mis. 125,5)`}
+                                  className="w-24 px-2 py-1 text-xs border border-amber-300 bg-amber-50/40 rounded text-right font-mono font-bold text-amber-950"
+                                />
+                                <div className="text-[9px] text-amber-700 font-semibold mt-0.5">
+                                  {isRoom ? `${currCode} / Malam` : currCode}
+                                </div>
+                              </>
+                            ) : (
+                              <span
+                                className="inline-block px-2 py-1 text-xs text-slate-300 font-mono select-none"
+                                title="Aktif jika memilih mata uang asing (USD, CNY, EUR, dll.)"
+                              >
+                                –
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-2.5 text-right">
+                            {isForeign ? (
+                              <>
+                                <input
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={formatFxInputDisplay(line.exchangeRate, fxDraftMap[`${rowKey}-rate`])}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) => {
+                                    const parsed = parseFxInput(e.target.value);
+                                    setFxDraftMap((prev) => ({ ...prev, [`${rowKey}-rate`]: parsed.display }));
+                                    handleBudgetLineChange(idx, 'exchangeRate', parsed.num);
+                                  }}
+                                  onBlur={() =>
+                                    setFxDraftMap((prev) => {
+                                      const next = { ...prev };
+                                      delete next[`${rowKey}-rate`];
+                                      return next;
+                                    })
+                                  }
+                                  placeholder="Kurs"
+                                  title={`Kurs 1 ${currCode} ke Rupiah (IDR)`}
+                                  className="w-24 px-2 py-1 text-xs border border-amber-300 bg-white rounded text-right font-mono font-bold text-slate-800"
+                                />
+                                {hasDifferentSameCurrRate ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSyncCurrencyRateAcrossBudget(currCode, line.exchangeRate)}
+                                    className="block ml-auto text-[9px] font-bold text-indigo-600 hover:underline mt-0.5 cursor-pointer"
+                                    title={`Terapkan kurs ${formatFxInputDisplay(line.exchangeRate)} ke semua baris ${currCode}`}
+                                  >
+                                    Samakan {currCode}
+                                  </button>
+                                ) : (
+                                  <div className="text-[9px] text-slate-400 font-mono mt-0.5">
+                                    1 {currCode} → Rp
+                                  </div>
+                                )}
+                              </>
+                            ) : (
+                              <span className="inline-block px-2 py-1 text-xs text-slate-300 font-mono select-none">
+                                1
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2 px-3 text-right">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={formatThousandId(line.unitPrice)}
-                              onFocus={(e) => e.target.select()}
-                              onChange={(e) => handleBudgetLineChange(idx, 'unitPrice', parseDigitsOnly(e.target.value))}
-                              title={isRoom ? 'Harga / Malam' : 'Harga Satuan'}
-                              className="w-32 px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold"
-                            />
-                            {isRoom && (
-                              <div className="text-[9px] text-indigo-600 font-semibold mt-0.5">Harga / Malam</div>
+                            {isForeign ? (
+                              <div
+                                title={`Dihitung otomatis: ${formatFxInputDisplay(line.foreignUnitPrice)} ${currCode} × Rp ${formatFxInputDisplay(line.exchangeRate)}`}
+                              >
+                                <div className="w-32 ml-auto px-2 py-1 text-xs border border-emerald-200 bg-emerald-50/70 rounded text-right font-mono font-extrabold text-emerald-900 select-all">
+                                  {formatThousandId(line.unitPrice)}
+                                </div>
+                                <div className="text-[9px] text-emerald-700 font-semibold mt-0.5">
+                                  {isRoom ? 'Otomatis / Malam' : 'Otomatis (Valas × Kurs)'}
+                                </div>
+                              </div>
+                            ) : (
+                              <>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={formatThousandId(line.unitPrice)}
+                                  onFocus={(e) => e.target.select()}
+                                  onChange={(e) => handleBudgetLineChange(idx, 'unitPrice', parseDigitsOnly(e.target.value))}
+                                  title={isRoom ? 'Harga / Malam (IDR)' : 'Harga Satuan (IDR)'}
+                                  className="w-32 px-2 py-1 text-xs border border-slate-300 rounded text-right font-mono font-bold"
+                                />
+                                {isRoom && (
+                                  <div className="text-[9px] text-indigo-600 font-semibold mt-0.5">Harga / Malam</div>
+                                )}
+                              </>
                             )}
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
