@@ -30,6 +30,7 @@ export const DEFAULT_PAYROLL_SETTINGS = {
   coa: {
     salaryExpenseCode: '6-1001',
     bpjsExpenseCode: '6-1001',
+    pph21ExpenseCode: '6-1001',
     salaryPayableCode: '2-1004',
     pph21PayableCode: '2-1010',
     bpjsKesPayableCode: '2-1005',
@@ -306,10 +307,15 @@ export function calculateEmployeePayrollSlip({
     employeeName: employee.fullName,
     department: employee.department || 'Operations',
     position: employee.position || '',
+    joinDate: employee.joinDate || '',
+    endDate: employee.endDate || '',
+    employmentStatus: employee.employmentStatus || 'Tetap',
     ptkpStatus,
     taxMethod,
     bpjsBorneByCompany,
     bpjsAllowance,
+    bpjsEmployeeDeducted,
+    pphEmployeeDeducted,
     baseSalary,
     allowances,
     overtimeBonus: overtime,
@@ -323,6 +329,296 @@ export function calculateEmployeePayrollSlip({
     otherDeductions: deductions,
     netPay
   };
+}
+
+/**
+ * Parsing string tanggal YYYY-MM-DD ke { year, month, day } secara aman tanpa bias timezone.
+ */
+function parseIsoDateParts(dateStr) {
+  const m = String(dateStr || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  return { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) };
+}
+
+/**
+ * Hitung masa kerja (lama kerja) karyawan dari Tanggal Masuk s/d Tanggal Berakhir (atau hari ini).
+ */
+export function calculateEmployeeTenure(joinDate, endDate = '', referenceDate = '') {
+  const start = parseIsoDateParts(joinDate);
+  if (!start) {
+    return { years: 0, months: 0, days: 0, totalMonths: 0, label: '-', isFuture: false };
+  }
+  const refStr = endDate || referenceDate || new Date().toISOString().slice(0, 10);
+  const end = parseIsoDateParts(refStr);
+  if (!end) {
+    return { years: 0, months: 0, days: 0, totalMonths: 0, label: '-', isFuture: false };
+  }
+
+  const startUtc = Date.UTC(start.year, start.month - 1, start.day);
+  const endUtc = Date.UTC(end.year, end.month - 1, end.day);
+  if (endUtc < startUtc) {
+    return { years: 0, months: 0, days: 0, totalMonths: 0, label: 'Belum mulai kerja', isFuture: true };
+  }
+
+  let years = end.year - start.year;
+  let months = end.month - start.month;
+  let days = end.day - start.day;
+
+  if (days < 0) {
+    months -= 1;
+    const prevMonthLastDay = new Date(Date.UTC(end.year, end.month - 1, 0)).getUTCDate();
+    days += prevMonthLastDay;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+
+  const totalMonths = years * 12 + months;
+  const parts = [];
+  if (years > 0) parts.push(`${years} Thn`);
+  if (months > 0) parts.push(`${months} Bln`);
+  if (years === 0 && months === 0) parts.push(`${Math.max(1, days)} Hr`);
+  else if (years === 0 && days > 0) parts.push(`${days} Hr`);
+
+  return {
+    years,
+    months,
+    days,
+    totalMonths,
+    label: parts.join(' '),
+    isFuture: false
+  };
+}
+
+/**
+ * Tentukan apakah seorang karyawan layak muncul di Proses Gaji pada periode (periodMonth, periodYear).
+ * Aturan:
+ * 1. Karyawan non-aktif (isActive === false) tidak muncul.
+ * 2. Jika employmentStatus === 'Resign' / 'Berakhir' tanpa endDate -> tidak muncul.
+ * 3. Jika memiliki joinDate -> hanya muncul mulai bulan & tahun joinDate ke atas (mis. join Nov -> tidak muncul di Okt).
+ * 4. Jika memiliki endDate -> tidak muncul pada periode bulan setelah endDate (mis. berakhir Okt -> tidak muncul di Nov).
+ */
+export function isEmployeeEligibleForPayrollPeriod(employee, periodMonth, periodYear) {
+  if (!employee || employee.isActive === false) return false;
+
+  const targetYm = Number(periodYear) * 12 + (Number(periodMonth) - 1);
+  const statusLower = String(employee.employmentStatus || 'Tetap').trim().toLowerCase();
+  const isResignedStatus = statusLower === 'resign' || statusLower === 'berakhir' || statusLower === 'nonaktif';
+
+  const joinParts = parseIsoDateParts(employee.joinDate);
+  if (joinParts) {
+    const joinYm = joinParts.year * 12 + (joinParts.month - 1);
+    if (targetYm < joinYm) return false;
+  }
+
+  const endParts = parseIsoDateParts(employee.endDate);
+  if (endParts) {
+    const endYm = endParts.year * 12 + (endParts.month - 1);
+    if (targetYm > endYm) return false;
+  } else if (isResignedStatus) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Bangun 3 paket Jurnal Penggajian terpisah (masing-masing 100% seimbang Debit === Kredit)
+ * sesuai pengaturan BPJS & COA. Jurnal yang nilainya Rp 0 TIDAK akan dibuat:
+ * 1. Jurnal Pengakuan Hutang Gaji, Beban Gaji & Potongan Piutang Karyawan
+ * 2. Jurnal Pengakuan Hutang BPJS (Kesehatan & TK) & Beban BPJS
+ * 3. Jurnal Pengakuan Hutang PPh 21 & Beban/Potongan PPh 21
+ */
+export function buildSeparatedPayrollJournals({
+  payrollNumber,
+  periodLabel,
+  items = [],
+  coaList = [],
+  settings = DEFAULT_PAYROLL_SETTINGS
+}) {
+  const coaCfg = { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(settings?.coa || {}) };
+  const findName = (code, fb) => coaList.find(c => c.code === code)?.name || fb;
+  const pph21ExpCode = coaCfg.pph21ExpenseCode || coaCfg.salaryExpenseCode;
+
+  // Hitung komponen dari seluruh slip terpilih
+  const totalBaseCashSalary = items.reduce(
+    (s, it) =>
+      s +
+      (Number(it.baseSalary) || 0) +
+      (Number(it.allowances) || 0) +
+      (Number(it.overtimeBonus) || 0) +
+      (Number(it.otherAdditions) || 0) -
+      (Number(it.otherDeductions) || 0),
+    0
+  );
+  const totalLoanDed = items.reduce((s, it) => s + (Number(it.loanDeduction) || 0), 0);
+
+  const totalBpjsCompany = items.reduce((s, it) => s + (Number(it.totalBpjsCompany) || 0), 0);
+  const totalBpjsAllowance = items.reduce((s, it) => s + (Number(it.bpjsAllowance) || 0), 0);
+  const totalBpjsEmpDeducted = items.reduce((s, it) => {
+    const ded = it.bpjsEmployeeDeducted !== undefined
+      ? Number(it.bpjsEmployeeDeducted)
+      : (it.bpjsBorneByCompany ? 0 : (Number(it.totalBpjsEmp) || 0));
+    return s + ded;
+  }, 0);
+  const totalBpjsKes = items.reduce((s, it) => s + (Number(it.bpjsKesCompany) || 0) + (Number(it.bpjsKesEmp) || 0), 0);
+  const totalBpjsTk = items.reduce(
+    (s, it) =>
+      s +
+      (Number(it.bpjsJhtCompany) || 0) +
+      (Number(it.bpjsJhtEmp) || 0) +
+      (Number(it.bpjsJpCompany) || 0) +
+      (Number(it.bpjsJpEmp) || 0) +
+      (Number(it.bpjsJkk) || 0) +
+      (Number(it.bpjsJkm) || 0),
+    0
+  );
+
+  const totalPph21 = items.reduce((s, it) => s + (Number(it.pph21Amount) || 0), 0);
+  const totalTaxAllowance = items.reduce((s, it) => s + (Number(it.taxAllowance) || 0), 0);
+  const totalPphEmpDeducted = items.reduce((s, it) => {
+    const ded = it.pphEmployeeDeducted !== undefined
+      ? Number(it.pphEmployeeDeducted)
+      : (it.taxMethod === 'Gross' ? (Number(it.pph21Amount) || 0) : 0);
+    return s + ded;
+  }, 0);
+
+  const journals = [];
+
+  // ---------------------------------------------------------------------------
+  // JURNAL 1: Pengakuan Hutang Gaji, Beban Gaji & Potongan Piutang Karyawan
+  // ---------------------------------------------------------------------------
+  const salaryPayableBeforeTaxBpjs = Math.max(0, totalBaseCashSalary - totalLoanDed);
+  if (totalBaseCashSalary > 0) {
+    const lines1 = [
+      {
+        accountCode: coaCfg.salaryExpenseCode,
+        accountName: findName(coaCfg.salaryExpenseCode, 'Beban Gaji & Tunjangan'),
+        description: `Beban Gaji & Tunjangan ${periodLabel} (${payrollNumber})`,
+        debit: totalBaseCashSalary,
+        credit: 0
+      }
+    ];
+    if (salaryPayableBeforeTaxBpjs > 0) {
+      lines1.push({
+        accountCode: coaCfg.salaryPayableCode,
+        accountName: findName(coaCfg.salaryPayableCode, 'Hutang Gaji'),
+        description: `Pengakuan Hutang Gaji Karyawan ${periodLabel} (${payrollNumber})`,
+        debit: 0,
+        credit: salaryPayableBeforeTaxBpjs
+      });
+    }
+    if (totalLoanDed > 0) {
+      lines1.push({
+        accountCode: coaCfg.employeeLoanReceivableCode,
+        accountName: findName(coaCfg.employeeLoanReceivableCode, 'Piutang Karyawan'),
+        description: `Potongan Cicilan Piutang / Pinjaman Karyawan ${periodLabel}`,
+        debit: 0,
+        credit: totalLoanDed
+      });
+    }
+    journals.push({
+      key: 'salary',
+      suffix: 'GAJI',
+      title: `Pengakuan Hutang Gaji & Beban Gaji Periode ${periodLabel} (${payrollNumber})`,
+      referenceNo: `${payrollNumber}-GAJI`,
+      lines: lines1
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // JURNAL 2: Pengakuan Hutang BPJS (Kesehatan & TK) & Beban BPJS (hanya jika > 0)
+  // ---------------------------------------------------------------------------
+  const totalBpjsAll = totalBpjsKes + totalBpjsTk;
+  if (totalBpjsAll > 0) {
+    const lines2 = [];
+    const totalBpjsExpense = totalBpjsCompany + totalBpjsAllowance;
+    if (totalBpjsExpense > 0) {
+      lines2.push({
+        accountCode: coaCfg.bpjsExpenseCode,
+        accountName: findName(coaCfg.bpjsExpenseCode, 'Beban BPJS Perusahaan'),
+        description: `Beban BPJS Ditanggung Perusahaan ${periodLabel} (${payrollNumber})`,
+        debit: totalBpjsExpense,
+        credit: 0
+      });
+    }
+    if (totalBpjsEmpDeducted > 0) {
+      lines2.push({
+        accountCode: coaCfg.salaryPayableCode,
+        accountName: findName(coaCfg.salaryPayableCode, 'Hutang Gaji'),
+        description: `Potongan Iuran BPJS Karyawan dari Hutang Gaji ${periodLabel}`,
+        debit: totalBpjsEmpDeducted,
+        credit: 0
+      });
+    }
+    if (totalBpjsKes > 0) {
+      lines2.push({
+        accountCode: coaCfg.bpjsKesPayableCode,
+        accountName: findName(coaCfg.bpjsKesPayableCode, 'Hutang BPJS Kesehatan'),
+        description: `Hutang Iuran BPJS Kesehatan (Perusahaan & Karyawan) ${periodLabel}`,
+        debit: 0,
+        credit: totalBpjsKes
+      });
+    }
+    if (totalBpjsTk > 0) {
+      lines2.push({
+        accountCode: coaCfg.bpjsTkPayableCode,
+        accountName: findName(coaCfg.bpjsTkPayableCode, 'Hutang BPJS Ketenagakerjaan'),
+        description: `Hutang Iuran BPJS Ketenagakerjaan (JHT, JP, JKK, JKM) ${periodLabel}`,
+        debit: 0,
+        credit: totalBpjsTk
+      });
+    }
+    journals.push({
+      key: 'bpjs',
+      suffix: 'BPJS',
+      title: `Pengakuan Hutang BPJS & Beban BPJS Periode ${periodLabel} (${payrollNumber})`,
+      referenceNo: `${payrollNumber}-BPJS`,
+      lines: lines2
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // JURNAL 3: Pengakuan Hutang PPh 21 & Beban/Potongan PPh 21 (hanya jika > 0)
+  // ---------------------------------------------------------------------------
+  if (totalPph21 > 0) {
+    const lines3 = [];
+    if (totalTaxAllowance > 0) {
+      lines3.push({
+        accountCode: pph21ExpCode,
+        accountName: findName(pph21ExpCode, 'Beban Tunjangan PPh 21'),
+        description: `Beban / Tunjangan PPh 21 Ditanggung Perusahaan ${periodLabel} (${payrollNumber})`,
+        debit: totalTaxAllowance,
+        credit: 0
+      });
+    }
+    if (totalPphEmpDeducted > 0) {
+      lines3.push({
+        accountCode: coaCfg.salaryPayableCode,
+        accountName: findName(coaCfg.salaryPayableCode, 'Hutang Gaji'),
+        description: `Potongan PPh 21 Karyawan dari Hutang Gaji ${periodLabel}`,
+        debit: totalPphEmpDeducted,
+        credit: 0
+      });
+    }
+    lines3.push({
+      accountCode: coaCfg.pph21PayableCode,
+      accountName: findName(coaCfg.pph21PayableCode, 'Hutang Pajak PPh 21'),
+      description: `Hutang Pajak PPh 21 Karyawan ${periodLabel} (${payrollNumber})`,
+      debit: 0,
+      credit: totalPph21
+    });
+    journals.push({
+      key: 'pph21',
+      suffix: 'PPH21',
+      title: `Pengakuan Hutang PPh 21 & Biaya PPh 21 Periode ${periodLabel} (${payrollNumber})`,
+      referenceNo: `${payrollNumber}-PPH21`,
+      lines: lines3
+    });
+  }
+
+  return journals;
 }
 
 /**

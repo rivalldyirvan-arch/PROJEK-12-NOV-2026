@@ -19,7 +19,10 @@ import { useAuth } from '../lib/authContext';
 import {
   PTKP_MAP,
   DEFAULT_PAYROLL_SETTINGS,
-  calculateEmployeePayrollSlip
+  calculateEmployeePayrollSlip,
+  calculateEmployeeTenure,
+  isEmployeeEligibleForPayrollPeriod,
+  buildSeparatedPayrollJournals
 } from '../lib/payrollService';
 import { filterCashBankAccounts } from '../lib/paymentService';
 import {
@@ -63,6 +66,7 @@ export default function EmployeePayrollModule({
     department: 'Operations',
     position: '',
     joinDate: new Date().toISOString().slice(0, 10),
+    endDate: '',
     employmentStatus: 'Tetap',
     bankName: '',
     bankAccount: '',
@@ -84,8 +88,14 @@ export default function EmployeePayrollModule({
   const [payrollDate, setPayrollDate] = useState(() => now.toISOString().slice(0, 10));
   const [payrollNotes, setPayrollNotes] = useState('');
   const [adjustments, setAdjustments] = useState({}); // { [empId]: { overtimeBonus, otherAdditions, otherDeductions, loanOverride } }
+  const [excludedEmpIds, setExcludedEmpIds] = useState([]); // ID karyawan yang di-uncheck pada periode berjalan
   const [selectedRunDetail, setSelectedRunDetail] = useState(null);
   const [slipModal, setSlipModal] = useState(null); // { slip, run }
+
+  // Saat bulan/tahun periode berubah, reset uncheck agar semua karyawan layak kembali tercentang otomatis
+  useEffect(() => {
+    setExcludedEmpIds([]);
+  }, [periodMonth, periodYear]);
 
   // Loan Modal State
   const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
@@ -110,6 +120,10 @@ export default function EmployeePayrollModule({
   );
 
   const activeEmployees = useMemo(() => (employees || []).filter(e => e.isActive !== false), [employees]);
+  const eligibleEmployees = useMemo(
+    () => (employees || []).filter(e => isEmployeeEligibleForPayrollPeriod(e, periodMonth, periodYear)),
+    [employees, periodMonth, periodYear]
+  );
   const activeLoans = useMemo(() => (employeeLoans || []).filter(l => l.status === 'Active' && Number(l.remainingAmount) > 0), [employeeLoans]);
 
   // Hitung akumulasi YTD Jan-Nov jika periode = Desember (12)
@@ -134,9 +148,9 @@ export default function EmployeePayrollModule({
     return { grossJanNov, bpjsEmpRetJanNov, pph21JanNov, monthsWorked };
   };
 
-  // Hitung draft slip gaji semua karyawan aktif
+  // Hitung draft slip gaji semua karyawan yang layak berdasarkan masa kerja pada periode terpilih
   const draftPayrollSlips = useMemo(() => {
-    return activeEmployees.map(emp => {
+    return eligibleEmployees.map(emp => {
       const adj = adjustments[emp.id] || {};
       const empLoans = activeLoans.filter(l => l.employeeId === emp.id);
       const defaultLoanDed = empLoans.reduce(
@@ -156,16 +170,49 @@ export default function EmployeePayrollModule({
         settings: cfgForm
       });
     });
-  }, [activeEmployees, adjustments, activeLoans, periodMonth, periodYear, payrollRuns, cfgForm]);
+  }, [eligibleEmployees, adjustments, activeLoans, periodMonth, periodYear, payrollRuns, cfgForm]);
+
+  const selectedPayrollSlips = useMemo(
+    () => draftPayrollSlips.filter(s => !excludedEmpIds.includes(s.employeeId)),
+    [draftPayrollSlips, excludedEmpIds]
+  );
+
+  const allEligibleSelected = draftPayrollSlips.length > 0 && selectedPayrollSlips.length === draftPayrollSlips.length;
+
+  const toggleSelectAllPayroll = () => {
+    if (allEligibleSelected) {
+      setExcludedEmpIds(draftPayrollSlips.map(s => s.employeeId));
+    } else {
+      setExcludedEmpIds([]);
+    }
+  };
+
+  const toggleSelectEmployeePayroll = (empId) => {
+    setExcludedEmpIds(prev =>
+      prev.includes(empId) ? prev.filter(id => id !== empId) : [...prev, empId]
+    );
+  };
 
   const draftTotals = useMemo(() => ({
-    gross: draftPayrollSlips.reduce((s, x) => s + x.grossIncome, 0),
-    bpjsCo: draftPayrollSlips.reduce((s, x) => s + x.totalBpjsCompany, 0),
-    bpjsEmp: draftPayrollSlips.reduce((s, x) => s + x.totalBpjsEmp, 0),
-    pph21: draftPayrollSlips.reduce((s, x) => s + x.pph21Amount, 0),
-    loan: draftPayrollSlips.reduce((s, x) => s + x.loanDeduction, 0),
-    net: draftPayrollSlips.reduce((s, x) => s + x.netPay, 0)
-  }), [draftPayrollSlips]);
+    gross: selectedPayrollSlips.reduce((s, x) => s + x.grossIncome, 0),
+    bpjsCo: selectedPayrollSlips.reduce((s, x) => s + x.totalBpjsCompany, 0),
+    bpjsEmp: selectedPayrollSlips.reduce((s, x) => s + x.totalBpjsEmp, 0),
+    pph21: selectedPayrollSlips.reduce((s, x) => s + x.pph21Amount, 0),
+    loan: selectedPayrollSlips.reduce((s, x) => s + x.loanDeduction, 0),
+    net: selectedPayrollSlips.reduce((s, x) => s + x.netPay, 0)
+  }), [selectedPayrollSlips]);
+
+  const plannedJournalsPreview = useMemo(() => {
+    if (selectedPayrollSlips.length === 0) return [];
+    const periodLabel = `${String(periodMonth).padStart(2, '0')}/${periodYear}`;
+    return buildSeparatedPayrollJournals({
+      payrollNumber: `PAYROLL-${periodYear}${String(periodMonth).padStart(2, '0')}`,
+      periodLabel,
+      items: selectedPayrollSlips,
+      coaList,
+      settings: cfgForm
+    });
+  }, [selectedPayrollSlips, periodMonth, periodYear, coaList, cfgForm]);
 
   // Handlers Karyawan
   const handleOpenNewEmp = () => {
@@ -179,6 +226,7 @@ export default function EmployeePayrollModule({
       department: 'Operations',
       position: '',
       joinDate: new Date().toISOString().slice(0, 10),
+      endDate: '',
       employmentStatus: 'Tetap',
       bankName: '',
       bankAccount: '',
@@ -199,6 +247,9 @@ export default function EmployeePayrollModule({
     setEditingEmp(emp);
     setEmpForm({
       ...emp,
+      joinDate: emp.joinDate || '',
+      endDate: emp.endDate || '',
+      employmentStatus: emp.employmentStatus || 'Tetap',
       fixedAllowances: Array.isArray(emp.fixedAllowances) && emp.fixedAllowances.length > 0
         ? emp.fixedAllowances
         : [{ name: 'Tunjangan Tetap', amount: 0 }]
@@ -246,12 +297,16 @@ export default function EmployeePayrollModule({
 
   // Handler Posting Payroll
   const handlePostPayroll = async () => {
-    if (draftPayrollSlips.length === 0) {
-      alert('Belum ada karyawan aktif untuk digaji.');
+    if (selectedPayrollSlips.length === 0) {
+      alert('Pilih minimal 1 karyawan yang dicentang untuk diposting pada periode ini.');
       return;
     }
     const periodLabel = `${MONTH_NAMES[periodMonth - 1]} ${periodYear}`;
-    if (!window.confirm(`Posting Penggajian Periode ${periodLabel} untuk ${draftPayrollSlips.length} karyawan?\n\nTotal Gaji Bersih (Take Home Pay): ${formatRupiah(draftTotals.net)}\nTotal PPh 21: ${formatRupiah(draftTotals.pph21)}\n\nSistem otomatis akan:\n1. Memposting Jurnal Penggajian ke Jurnal Umum & COA\n2. Membuat Pengajuan Pembelian (Disetujui - Belum Dibayar) sebesar ${formatRupiah(draftTotals.net)}\n3. Memotong saldo pinjaman karyawan aktif.`)) {
+    const journalSummaryText = plannedJournalsPreview
+      .map((j, i) => `   ${i + 1}. ${j.title}`)
+      .join('\n');
+
+    if (!window.confirm(`Posting Penggajian Periode ${periodLabel} untuk ${selectedPayrollSlips.length} karyawan terpilih?\n\nTotal Gaji Bersih (Take Home Pay): ${formatRupiah(draftTotals.net)}\nTotal BPJS (Prsh + Kry): ${formatRupiah(draftTotals.bpjsCo + draftTotals.bpjsEmp)}\nTotal PPh 21: ${formatRupiah(draftTotals.pph21)}\n\nSistem otomatis akan:\n• Membentuk ${plannedJournalsPreview.length} Jurnal terpisah di Jurnal Umum:\n${journalSummaryText}\n• Membuat Pengajuan Pembelian (Disetujui - Belum Dibayar) sebesar ${formatRupiah(draftTotals.net)}\n• Memotong saldo pinjaman karyawan aktif.`)) {
       return;
     }
     setIsSubmitting(true);
@@ -260,17 +315,19 @@ export default function EmployeePayrollModule({
         periodMonth,
         periodYear,
         payrollDate,
-        items: draftPayrollSlips,
+        items: selectedPayrollSlips,
         notes: payrollNotes,
         currentUser,
         coaList,
         settings: cfgForm
       });
+      const jNums = (res.journals || [res.journal]).filter(Boolean).map(j => j.entryNumber).join(', ');
       showToast?.(
-        `Payroll ${res.payrollRun.payrollNumber} berhasil diposting! Jurnal ${res.journal.entryNumber} & Pengajuan ${res.purchaseRequest.requestNumber} otomatis dibuat.`,
+        `Payroll ${res.payrollRun.payrollNumber} berhasil diposting! ${res.journals?.length || 1} Jurnal (${jNums}) & Pengajuan ${res.purchaseRequest.requestNumber} otomatis dibuat.`,
         'success'
       );
       setAdjustments({});
+      setExcludedEmpIds([]);
       setPayrollNotes('');
       await onRefresh?.();
     } catch (err) {
@@ -416,6 +473,8 @@ export default function EmployeePayrollModule({
                 <tr>
                   <th className="py-3 px-4">Kode</th>
                   <th className="py-3 px-3">Nama &amp; Jabatan</th>
+                  <th className="py-3 px-3">Masa Kerja (Masuk – Berakhir)</th>
+                  <th className="py-3 px-3">Lama Kerja</th>
                   <th className="py-3 px-3">PTKP / PPh 21</th>
                   <th className="py-3 px-3 text-right">Gaji Pokok</th>
                   <th className="py-3 px-3 text-right">Tunjangan Tetap</th>
@@ -426,12 +485,40 @@ export default function EmployeePayrollModule({
               <tbody className="divide-y divide-slate-100">
                 {employees.map(emp => {
                   const allowSum = (emp.fixedAllowances || []).reduce((s, a) => s + (Number(a.amount) || 0), 0);
+                  const tenure = calculateEmployeeTenure(emp.joinDate, emp.endDate);
+                  const isEnded = emp.employmentStatus === 'Resign' || emp.employmentStatus === 'Berakhir' || emp.isActive === false;
                   return (
-                    <tr key={emp.id} className="hover:bg-slate-50">
+                    <tr key={emp.id} className={`hover:bg-slate-50 ${isEnded ? 'bg-rose-50/30 opacity-80' : ''}`}>
                       <td className="py-3 px-4 font-mono font-bold text-slate-800">{emp.employeeCode}</td>
                       <td className="py-3 px-3">
-                        <div className="font-bold text-slate-900">{emp.fullName}</div>
+                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                          <span>{emp.fullName}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            isEnded ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                          }`}>
+                            {emp.employmentStatus || 'Tetap'}
+                          </span>
+                        </div>
                         <div className="text-[11px] text-slate-500">{emp.department} • {emp.position || '-'}</div>
+                      </td>
+                      <td className="py-3 px-3 text-[11px] whitespace-nowrap">
+                        <div className="text-slate-700 font-semibold">
+                          Masuk: {emp.joinDate ? formatDateIndo(emp.joinDate) : '-'}
+                        </div>
+                        {emp.endDate ? (
+                          <div className="text-rose-600 font-semibold">
+                            Berakhir: {formatDateIndo(emp.endDate)}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-emerald-600">Aktif bekerja</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
+                          tenure.isFuture ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-700'
+                        }`}>
+                          {tenure.label}
+                        </span>
                       </td>
                       <td className="py-3 px-3">
                         <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold">{emp.ptkpStatus}</span>
@@ -452,7 +539,7 @@ export default function EmployeePayrollModule({
                   );
                 })}
                 {employees.length === 0 && (
-                  <tr><td colSpan={7} className="py-8 text-center text-slate-400">Belum ada data karyawan. Klik "Tambah Karyawan" untuk memulai.</td></tr>
+                  <tr><td colSpan={9} className="py-8 text-center text-slate-400">Belum ada data karyawan. Klik "Tambah Karyawan" untuk memulai.</td></tr>
                 )}
               </tbody>
             </table>
@@ -488,13 +575,30 @@ export default function EmployeePayrollModule({
               </div>
               <button
                 type="button"
-                disabled={isSubmitting || draftPayrollSlips.length === 0}
+                disabled={isSubmitting || selectedPayrollSlips.length === 0}
                 onClick={handlePostPayroll}
                 className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {isSubmitting ? 'Memproses...' : 'Posting Gaji → Jurnal & Pengajuan'}
+                {isSubmitting ? 'Memproses...' : `Posting Gaji (${selectedPayrollSlips.length} Kry) → Jurnal & Pengajuan`}
               </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600">
+              <div>
+                Menampilkan <strong>{draftPayrollSlips.length}</strong> karyawan layak digaji pada periode{' '}
+                <strong>{MONTH_NAMES[periodMonth - 1]} {periodYear}</strong> (terpilih: <strong className="text-emerald-700">{selectedPayrollSlips.length}</strong>). Hilangkan centang pada karyawan yang tidak ingin dihitung di periode ini.
+              </div>
+              {plannedJournalsPreview.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-slate-500 font-semibold">Jurnal terbentuk:</span>
+                  {plannedJournalsPreview.map((jp) => (
+                    <span key={jp.key} className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold text-[10px]">
+                      {jp.suffix}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {Number(periodMonth) === 12 && (
@@ -508,6 +612,15 @@ export default function EmployeePayrollModule({
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px]">
                   <tr>
+                    <th className="py-2.5 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        checked={allEligibleSelected}
+                        onChange={toggleSelectAllPayroll}
+                        title="Centang / hapus centang semua karyawan layak periode ini"
+                        className="w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
+                      />
+                    </th>
                     <th className="py-2.5 px-3">Karyawan</th>
                     <th className="py-2.5 px-2 text-right">Gaji + Tunj</th>
                     <th className="py-2.5 px-2 text-right">Lembur/Bonus</th>
@@ -523,29 +636,52 @@ export default function EmployeePayrollModule({
                 <tbody className="divide-y divide-slate-100">
                   {draftPayrollSlips.map(slip => {
                     const adj = adjustments[slip.employeeId] || {};
+                    const isChecked = !excludedEmpIds.includes(slip.employeeId);
                     return (
-                      <tr key={slip.employeeId} className="hover:bg-slate-50">
+                      <tr key={slip.employeeId} className={`hover:bg-slate-50 ${!isChecked ? 'opacity-45 bg-slate-50/80' : ''}`}>
+                        <td className="py-2 px-3 text-center">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectEmployeePayroll(slip.employeeId)}
+                            title={isChecked ? 'Hilangkan centang agar tidak dihitung pada periode ini' : 'Centang agar ikut dihitung pada periode ini'}
+                            className="w-3.5 h-3.5 accent-emerald-600 rounded cursor-pointer"
+                          />
+                        </td>
                         <td className="py-2 px-3">
-                          <div className="font-bold text-slate-900">{slip.employeeName}</div>
-                          <div className="text-[10px] text-slate-500">{slip.ptkpStatus} • {slip.pph21Category}</div>
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            <span>{slip.employeeName}</span>
+                            {!isChecked && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-bold">
+                                Tidak dihitung
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {slip.ptkpStatus} • {slip.pph21Category}
+                            {slip.joinDate ? ` • Masuk: ${formatDateIndo(slip.joinDate)}` : ''}
+                            {slip.endDate ? ` • Berakhir: ${formatDateIndo(slip.endDate)}` : ''}
+                          </div>
                         </td>
                         <td className="py-2 px-2 text-right font-mono">{formatRupiah(slip.baseSalary + slip.allowances)}</td>
                         <td className="py-2 px-2 text-right">
                           <input
                             type="number"
+                            disabled={!isChecked}
                             value={adj.overtimeBonus ?? ''}
                             placeholder="0"
                             onChange={e => setAdjustments(prev => ({ ...prev, [slip.employeeId]: { ...prev[slip.employeeId], overtimeBonus: Number(e.target.value) || 0 } }))}
-                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs"
+                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs disabled:bg-slate-100"
                           />
                         </td>
                         <td className="py-2 px-2 text-right">
                           <input
                             type="number"
+                            disabled={!isChecked}
                             value={adj.otherAdditions ?? ''}
                             placeholder="0"
                             onChange={e => setAdjustments(prev => ({ ...prev, [slip.employeeId]: { ...prev[slip.employeeId], otherAdditions: Number(e.target.value) || 0 } }))}
-                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs"
+                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs disabled:bg-slate-100"
                           />
                         </td>
                         <td className="py-2 px-2 text-right font-mono text-rose-600">{formatRupiah(slip.totalBpjsEmp)}</td>
@@ -554,10 +690,11 @@ export default function EmployeePayrollModule({
                         <td className="py-2 px-2 text-right">
                           <input
                             type="number"
+                            disabled={!isChecked}
                             value={adj.otherDeductions ?? ''}
                             placeholder="0"
                             onChange={e => setAdjustments(prev => ({ ...prev, [slip.employeeId]: { ...prev[slip.employeeId], otherDeductions: Number(e.target.value) || 0 } }))}
-                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs"
+                            className="w-20 px-1.5 py-1 border border-slate-300 rounded text-right font-mono text-xs disabled:bg-slate-100"
                           />
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-extrabold text-emerald-700">{formatRupiah(slip.netPay)}</td>
@@ -575,13 +712,14 @@ export default function EmployeePayrollModule({
                     );
                   })}
                   {draftPayrollSlips.length === 0 && (
-                    <tr><td colSpan={10} className="py-6 text-center text-slate-400">Belum ada karyawan aktif.</td></tr>
+                    <tr><td colSpan={11} className="py-6 text-center text-slate-400">Tidak ada karyawan yang aktif/terdaftar bekerja pada periode {MONTH_NAMES[periodMonth - 1]} {periodYear}.</td></tr>
                   )}
                 </tbody>
                 {draftPayrollSlips.length > 0 && (
                   <tfoot className="bg-slate-100 font-bold text-slate-900">
                     <tr>
-                      <td className="py-2.5 px-3">TOTAL ({draftPayrollSlips.length} Karyawan)</td>
+                      <td></td>
+                      <td className="py-2.5 px-3">TOTAL ({selectedPayrollSlips.length}/{draftPayrollSlips.length} Karyawan Dipilih)</td>
                       <td colSpan={3} className="py-2.5 px-2 text-right font-mono">BPJS Prsh: {formatRupiah(draftTotals.bpjsCo)}</td>
                       <td className="py-2.5 px-2 text-right font-mono text-rose-700">{formatRupiah(draftTotals.bpjsEmp)}</td>
                       <td className="py-2.5 px-2 text-right font-mono text-rose-700">{formatRupiah(draftTotals.pph21)}</td>
@@ -811,6 +949,7 @@ export default function EmployeePayrollModule({
             {[
               ['salaryExpenseCode', 'COA Beban Gaji & Tunjangan'],
               ['bpjsExpenseCode', 'COA Beban BPJS Perusahaan'],
+              ['pph21ExpenseCode', 'COA Beban / Tunjangan PPh 21'],
               ['salaryPayableCode', 'COA Hutang Gaji (Take Home Pay)'],
               ['pph21PayableCode', 'COA Hutang Pajak PPh 21'],
               ['bpjsKesPayableCode', 'COA Hutang BPJS Kesehatan'],
@@ -868,6 +1007,55 @@ export default function EmployeePayrollModule({
               </div>
               <div><label className="block font-bold mb-1">Departemen</label><input value={empForm.department} onChange={e => setEmpForm({ ...empForm, department: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
               <div><label className="block font-bold mb-1">Jabatan</label><input value={empForm.position} onChange={e => setEmpForm({ ...empForm, position: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>
+              <div>
+                <label className="block font-bold mb-1">Tanggal Mulai Kerja *</label>
+                <input
+                  required
+                  type="date"
+                  value={empForm.joinDate || ''}
+                  onChange={e => setEmpForm({ ...empForm, joinDate: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg"
+                />
+                <span className="text-[10px] text-slate-400">Menentukan bulan awal karyawan muncul di Proses Gaji</span>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Status Kerja</label>
+                <select
+                  value={empForm.employmentStatus || 'Tetap'}
+                  onChange={e => {
+                    const nextStatus = e.target.value;
+                    const needsEnd = nextStatus === 'Resign' || nextStatus === 'Berakhir';
+                    setEmpForm({
+                      ...empForm,
+                      employmentStatus: nextStatus,
+                      endDate: needsEnd && !empForm.endDate ? new Date().toISOString().slice(0, 10) : (needsEnd ? empForm.endDate : empForm.endDate)
+                    });
+                  }}
+                  className="w-full px-3 py-2 border rounded-lg bg-white"
+                >
+                  <option value="Tetap">Tetap (Aktif)</option>
+                  <option value="Kontrak">Kontrak (Aktif)</option>
+                  <option value="Probation">Probation (Aktif)</option>
+                  <option value="Resign">Resign (Mengundurkan Diri)</option>
+                  <option value="Berakhir">Masa Kerja Berakhir</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Tanggal Berakhir Kerja / Resign (Opsional)</label>
+                <input
+                  type="date"
+                  value={empForm.endDate || ''}
+                  onChange={e => setEmpForm({ ...empForm, endDate: e.target.value })}
+                  className="w-full px-3 py-2 border rounded-lg"
+                />
+                <span className="text-[10px] text-slate-400">Kosongkan jika masih aktif; otomatis tidak muncul di gaji bulan berikutnya</span>
+              </div>
+              <div>
+                <label className="block font-bold mb-1">Lama Kerja (Otomatis)</label>
+                <div className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-slate-50 font-bold text-indigo-800">
+                  {calculateEmployeeTenure(empForm.joinDate, empForm.endDate).label}
+                </div>
+              </div>
               <div><label className="block font-bold mb-1">Gaji Pokok (Rp) *</label><input type="number" value={empForm.baseSalary} onChange={e => setEmpForm({ ...empForm, baseSalary: Number(e.target.value) })} className="w-full px-3 py-2 border rounded-lg font-mono font-bold" /></div>
               <div><label className="block font-bold mb-1">Tunjangan Tetap (Rp)</label><input type="number" value={empForm.fixedAllowances?.[0]?.amount || 0} onChange={e => setEmpForm({ ...empForm, fixedAllowances: [{ name: 'Tunjangan Tetap', amount: Number(e.target.value) || 0 }] })} className="w-full px-3 py-2 border rounded-lg font-mono" /></div>
               <div><label className="block font-bold mb-1">Nama Bank</label><input value={empForm.bankName} onChange={e => setEmpForm({ ...empForm, bankName: e.target.value })} className="w-full px-3 py-2 border rounded-lg" /></div>

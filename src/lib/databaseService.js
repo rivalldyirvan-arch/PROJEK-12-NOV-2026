@@ -28,7 +28,8 @@ import {
 } from './paymentService.js';
 import {
   DEFAULT_PAYROLL_SETTINGS,
-  buildPayrollJournalLines
+  buildPayrollJournalLines,
+  buildSeparatedPayrollJournals
 } from './payrollService.js';
 
 const STORAGE_KEYS = {
@@ -5225,33 +5226,38 @@ export async function savePayrollSettings(settings) {
 
 export async function fetchEmployees() {
   const supabase = getSupabase();
+  const localCache = getLocal(STORAGE_KEYS.EMPLOYEES, []);
   if (supabase) {
     try {
       const { data, error } = await supabase.from('employees').select('*').order('employee_code', { ascending: true });
       if (!error && Array.isArray(data)) {
-        const mapped = data.map(e => ({
-          id: e.id,
-          employeeCode: e.employee_code,
-          fullName: e.full_name,
-          nik: e.nik || '',
-          npwp: e.npwp || '',
-          ptkpStatus: e.ptkp_status || 'TK/0',
-          department: e.department || 'Operations',
-          position: e.position || '',
-          joinDate: e.join_date || '',
-          employmentStatus: e.employment_status || 'Tetap',
-          bankName: e.bank_name || '',
-          bankAccount: e.bank_account || '',
-          bankAccountHolder: e.bank_account_holder || '',
-          baseSalary: Number(e.base_salary || 0),
-          fixedAllowances: Array.isArray(e.fixed_allowances) ? e.fixed_allowances : [],
-          taxMethod: e.tax_method || 'Gross',
-          bpjsBorneByCompany: Boolean(e.bpjs_borne_by_company),
-          ikutBpjsKes: e.ikut_bpjs_kes !== false,
-          ikutBpjsTk: e.ikut_bpjs_tk !== false,
-          ikutJp: e.ikut_jp !== false,
-          isActive: e.is_active !== false
-        }));
+        const mapped = data.map(e => {
+          const localMatch = Array.isArray(localCache) ? localCache.find(le => le.id === e.id) : null;
+          return {
+            id: e.id,
+            employeeCode: e.employee_code,
+            fullName: e.full_name,
+            nik: e.nik || '',
+            npwp: e.npwp || '',
+            ptkpStatus: e.ptkp_status || 'TK/0',
+            department: e.department || 'Operations',
+            position: e.position || '',
+            joinDate: e.join_date || '',
+            endDate: e.end_date || localMatch?.endDate || '',
+            employmentStatus: e.employment_status || 'Tetap',
+            bankName: e.bank_name || '',
+            bankAccount: e.bank_account || '',
+            bankAccountHolder: e.bank_account_holder || '',
+            baseSalary: Number(e.base_salary || 0),
+            fixedAllowances: Array.isArray(e.fixed_allowances) ? e.fixed_allowances : [],
+            taxMethod: e.tax_method || 'Gross',
+            bpjsBorneByCompany: Boolean(e.bpjs_borne_by_company),
+            ikutBpjsKes: e.ikut_bpjs_kes !== false,
+            ikutBpjsTk: e.ikut_bpjs_tk !== false,
+            ikutJp: e.ikut_jp !== false,
+            isActive: e.is_active !== false
+          };
+        });
         setLocal(STORAGE_KEYS.EMPLOYEES, mapped);
         return mapped;
       }
@@ -5259,7 +5265,7 @@ export async function fetchEmployees() {
       console.warn('Error fetching employees from Supabase:', err);
     }
   }
-  return getLocal(STORAGE_KEYS.EMPLOYEES, []);
+  return localCache;
 }
 
 export async function saveEmployee(emp) {
@@ -5267,6 +5273,9 @@ export async function saveEmployee(emp) {
   const cleanEmp = {
     ...emp,
     id,
+    joinDate: emp.joinDate || '',
+    endDate: emp.endDate || '',
+    employmentStatus: emp.employmentStatus || 'Tetap',
     baseSalary: Number(emp.baseSalary || 0),
     fixedAllowances: Array.isArray(emp.fixedAllowances) ? emp.fixedAllowances : [],
     ptkpStatus: emp.ptkpStatus || 'TK/0',
@@ -5281,7 +5290,7 @@ export async function saveEmployee(emp) {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('employees').upsert({
+      const basePayload = {
         id: cleanEmp.id,
         employee_code: cleanEmp.employeeCode,
         full_name: cleanEmp.fullName,
@@ -5304,7 +5313,14 @@ export async function saveEmployee(emp) {
         ikut_jp: cleanEmp.ikutJp,
         is_active: cleanEmp.isActive,
         updated_at: new Date().toISOString()
+      };
+      const { error } = await supabase.from('employees').upsert({
+        ...basePayload,
+        end_date: cleanEmp.endDate || null
       });
+      if (error && (error.code === 'PGRST204' || String(error.message || '').includes('end_date'))) {
+        await supabase.from('employees').upsert(basePayload);
+      }
     } catch (err) {
       console.warn('Supabase upsert employee error:', err);
     }
@@ -5539,31 +5555,45 @@ export async function fetchPayrollRuns() {
             });
           });
         }
-        const mapped = runs.map(r => ({
-          id: r.id,
-          payrollNumber: r.payroll_number,
-          periodMonth: Number(r.period_month),
-          periodYear: Number(r.period_year),
-          payrollDate: r.payroll_date,
-          status: r.status || 'Draft',
-          totalGross: Number(r.total_gross || 0),
-          totalBpjsCompany: Number(r.total_bpjs_company || 0),
-          totalBpjsEmployee: Number(r.total_bpjs_employee || 0),
-          totalPph21: Number(r.total_pph21 || 0),
-          totalLoanDeduction: Number(r.total_loan_deduction || 0),
-          totalOtherAdditions: Number(r.total_other_additions || 0),
-          totalOtherDeductions: Number(r.total_other_deductions || 0),
-          totalNetPay: Number(r.total_net_pay || 0),
-          journalEntryId: r.journal_entry_id || null,
-          journalEntryNumber: r.journal_entry_number || '',
-          purchaseRequestId: r.purchase_request_id || null,
-          purchaseRequestNumber: r.purchase_request_number || '',
-          notes: r.notes || '',
-          createdBy: r.created_by || '',
-          postedBy: r.posted_by || '',
-          postedAt: r.posted_at || null,
-          items: itemsByRun[r.id] || []
-        }));
+        const localRunsCache = getLocal(STORAGE_KEYS.PAYROLL_RUNS, []);
+        const mapped = runs.map(r => {
+          const localMatch = Array.isArray(localRunsCache) ? localRunsCache.find(lr => lr.id === r.id) : null;
+          const jIds = Array.isArray(r.journal_entry_ids)
+            ? r.journal_entry_ids
+            : (Array.isArray(localMatch?.journalEntryIds) ? localMatch.journalEntryIds : (r.journal_entry_id ? [r.journal_entry_id] : []));
+          const jNums = Array.isArray(r.journal_entry_numbers)
+            ? r.journal_entry_numbers
+            : (Array.isArray(localMatch?.journalEntryNumbers)
+              ? localMatch.journalEntryNumbers
+              : (r.journal_entry_number ? String(r.journal_entry_number).split(',').map(s => s.trim()).filter(Boolean) : []));
+          return {
+            id: r.id,
+            payrollNumber: r.payroll_number,
+            periodMonth: Number(r.period_month),
+            periodYear: Number(r.period_year),
+            payrollDate: r.payroll_date,
+            status: r.status || 'Draft',
+            totalGross: Number(r.total_gross || 0),
+            totalBpjsCompany: Number(r.total_bpjs_company || 0),
+            totalBpjsEmployee: Number(r.total_bpjs_employee || 0),
+            totalPph21: Number(r.total_pph21 || 0),
+            totalLoanDeduction: Number(r.total_loan_deduction || 0),
+            totalOtherAdditions: Number(r.total_other_additions || 0),
+            totalOtherDeductions: Number(r.total_other_deductions || 0),
+            totalNetPay: Number(r.total_net_pay || 0),
+            journalEntryId: r.journal_entry_id || null,
+            journalEntryNumber: r.journal_entry_number || '',
+            journalEntryIds: jIds,
+            journalEntryNumbers: jNums,
+            purchaseRequestId: r.purchase_request_id || null,
+            purchaseRequestNumber: r.purchase_request_number || '',
+            notes: r.notes || '',
+            createdBy: r.created_by || '',
+            postedBy: r.posted_by || '',
+            postedAt: r.posted_at || null,
+            items: itemsByRun[r.id] || []
+          };
+        });
         setLocal(STORAGE_KEYS.PAYROLL_RUNS, mapped);
         return mapped;
       }
@@ -5615,7 +5645,11 @@ export async function postPayrollRun({
   const runId = `prl-${Date.now()}`;
   const actor = currentUser?.fullName || 'Admin Finance';
 
-  const journalLines = buildPayrollJournalLines({
+  // 1. Posting 3 Jurnal Akrual Penggajian Terpisah (hanya yang memiliki nominal > 0):
+  //    Jurnal 1: Pengakuan Hutang Gaji, Beban Gaji & Piutang Karyawan
+  //    Jurnal 2: Pengakuan Hutang BPJS & Beban BPJS (jika ada angka BPJS)
+  //    Jurnal 3: Pengakuan Hutang PPh 21 & Biaya/Potongan PPh 21 (jika ada angka PPh 21)
+  const journalPackages = buildSeparatedPayrollJournals({
     payrollNumber: cleanNo,
     periodLabel,
     items,
@@ -5623,19 +5657,31 @@ export async function postPayrollRun({
     settings: payrollCfg
   });
 
-  // 1. Posting Jurnal Akrual Penggajian
-  const journal = await saveJournalEntry({
-    entryDate: payrollDate,
-    journalType: 'Jurnal Penggajian',
-    sourceModule: 'Payroll & HR',
-    referenceId: runId,
-    referenceNo: cleanNo,
-    description: `Penggajian Karyawan Periode ${periodLabel} (${cleanNo})`,
-    vendorOrCustomer: 'Karyawan Perusahaan',
-    department: 'HR & Finance',
-    status: 'Posted',
-    lines: journalLines
-  }, { currentUser, validate: true, coaList });
+  if (journalPackages.length === 0) {
+    throw new Error('Tidak ada komponen nominal gaji, BPJS, atau PPh 21 yang lebih dari Rp 0 untuk dijurnal.');
+  }
+
+  const postedJournals = [];
+  for (const pkg of journalPackages) {
+    const j = await saveJournalEntry({
+      entryDate: payrollDate,
+      journalType: 'Jurnal Penggajian',
+      sourceModule: 'Payroll & HR',
+      referenceId: `${runId}-${pkg.key}`,
+      referenceNo: pkg.referenceNo,
+      description: pkg.title,
+      vendorOrCustomer: 'Karyawan Perusahaan',
+      department: 'HR & Finance',
+      status: 'Posted',
+      lines: pkg.lines
+    }, { currentUser, validate: true, coaList });
+    postedJournals.push({ ...j, payrollJournalKey: pkg.key });
+  }
+
+  const journal = postedJournals[0];
+  const journalEntryIds = postedJournals.map(j => j.id);
+  const journalEntryNumbers = postedJournals.map(j => j.entryNumber);
+  const combinedJournalNumbers = journalEntryNumbers.join(', ');
 
   const totalGross = items.reduce((s, i) => s + (Number(i.grossIncome) || 0), 0);
   const totalBpjsCompany = items.reduce((s, i) => s + (Number(i.totalBpjsCompany) || 0), 0);
@@ -5662,7 +5708,7 @@ export async function postPayrollRun({
     vendorId: null,
     vendorName: `Payroll Karyawan (${periodLabel})`,
     title: `Pembayaran Gaji Bersih (Take Home Pay) Periode ${periodLabel}`,
-    description: `Pengajuan pembayaran gaji kolektif untuk ${items.length} karyawan dari ${cleanNo}. Jurnal akrual telah diposting (${journal.entryNumber}).`,
+    description: `Pengajuan pembayaran gaji kolektif untuk ${items.length} karyawan dari ${cleanNo}. Jurnal akrual telah diposting (${combinedJournalNumbers}).`,
     subtotal: totalNetPay,
     discount: 0,
     dpp: totalNetPay,
@@ -5737,7 +5783,9 @@ export async function postPayrollRun({
     totalOtherDeductions,
     totalNetPay,
     journalEntryId: journal.id,
-    journalEntryNumber: journal.entryNumber,
+    journalEntryNumber: combinedJournalNumbers,
+    journalEntryIds,
+    journalEntryNumbers,
     purchaseRequestId: savedPR.id,
     purchaseRequestNumber: savedPR.requestNumber,
     notes,
@@ -5765,7 +5813,7 @@ export async function postPayrollRun({
         total_other_deductions: totalOtherDeductions,
         total_net_pay: totalNetPay,
         journal_entry_id: journal.id,
-        journal_entry_number: journal.entryNumber,
+        journal_entry_number: combinedJournalNumbers,
         purchase_request_id: savedPR.id,
         purchase_request_number: savedPR.requestNumber,
         notes,
@@ -5833,13 +5881,15 @@ export async function postPayrollRun({
       period: periodLabel,
       totalNetPay,
       totalPph21,
-      journalEntryNumber: journal.entryNumber,
+      journalEntryNumber: combinedJournalNumbers,
+      journalEntryNumbers,
+      journalCount: postedJournals.length,
       purchaseRequestNumber: savedPR.requestNumber
     },
     reason: notes || `Posting penggajian ${periodLabel}`
   });
 
-  return { payrollRun: newRun, journal, purchaseRequest: savedPR };
+  return { payrollRun: newRun, journal, journals: postedJournals, purchaseRequest: savedPR };
 }
 
 export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
@@ -5866,13 +5916,36 @@ export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
     if (!guard.ok) throw new Error(guard.message);
   }
 
-  let reversalEntry = null;
-  if (payrollRun.journalEntryId) {
-    const origJournal = allJournals.find(j => j.id === payrollRun.journalEntryId);
-    if (origJournal && origJournal.status === 'Posted') {
-      reversalEntry = await reverseJournalEntry(origJournal, `Void Payroll ${payrollRun.payrollNumber}: ${cleanReason}`, currentUser, { skipSourceSync: true });
-    }
+  // Reversal SEMUA jurnal terkait payroll run ini (Jurnal Gaji, Jurnal BPJS, Jurnal PPh 21)
+  const targetJournalIdSet = new Set([
+    ...(Array.isArray(payrollRun.journalEntryIds) ? payrollRun.journalEntryIds : []),
+    ...(payrollRun.journalEntryId ? [payrollRun.journalEntryId] : [])
+  ]);
+
+  const linkedJournals = allJournals.filter(
+    j =>
+      j.status === 'Posted' &&
+      !String(j.entryNumber || '').startsWith('REV-') &&
+      !j.reversedFromId &&
+      (targetJournalIdSet.has(j.id) ||
+        (j.sourceModule === 'Payroll & HR' &&
+          (j.referenceId === payrollRun.id ||
+            String(j.referenceId || '').startsWith(`${payrollRun.id}-`) ||
+            String(j.referenceNo || '').startsWith(`${payrollRun.payrollNumber}-`) ||
+            j.referenceNo === payrollRun.payrollNumber)))
+  );
+
+  const reversalEntries = [];
+  for (const origJournal of linkedJournals) {
+    const rev = await reverseJournalEntry(
+      origJournal,
+      `Void Payroll ${payrollRun.payrollNumber}: ${cleanReason}`,
+      currentUser,
+      { skipSourceSync: true }
+    );
+    reversalEntries.push(rev);
   }
+  const reversalEntry = reversalEntries[0] || null;
 
   // Batalkan PR-PAYROLL terkait
   if (payrollRun.purchaseRequestId) {
@@ -5923,10 +5996,14 @@ export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
     entityType: 'payroll_runs',
     entityId: payrollRun.id,
     referenceNo: payrollRun.payrollNumber,
-    afterData: { status: 'Void', reversalJournalNumber: reversalEntry?.entryNumber || null },
+    afterData: {
+      status: 'Void',
+      reversalJournalNumber: reversalEntries.map(r => r.entryNumber).join(', ') || null,
+      reversalCount: reversalEntries.length
+    },
     reason: cleanReason
   });
 
-  return { payrollRun: voidedRun, reversalEntry };
+  return { payrollRun: voidedRun, reversalEntry, reversalEntries };
 }
 
