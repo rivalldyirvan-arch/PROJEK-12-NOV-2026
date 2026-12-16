@@ -1726,8 +1726,7 @@ export default function PurchaseModule({
                   });
 
                   return (
-                    <React.Fragment key={pr.id}>
-                    <tr className={`hover:bg-slate-50/70 transition ${activePrPayments.length > 0 ? 'border-b-0' : ''}`}>
+                    <tr key={pr.id} className="hover:bg-slate-50/70 transition">
                       <td className="py-3.5 px-4 font-mono font-bold">
                         <button
                           type="button"
@@ -1977,93 +1976,6 @@ export default function PurchaseModule({
                         </div>
                       </td>
                     </tr>
-
-                    {/* SUB-BARIS INFORMASI PEMBAYARAN (SOP 2 LANGKAH — PENGIRIMAN BAYARAN) */}
-                    {activePrPayments.length > 0 && (
-                      <tr className="bg-teal-50/45 border-t border-dashed border-teal-200/80">
-                        <td colSpan={11} className="py-2 px-4">
-                          <div className="flex flex-col gap-1.5">
-                            {activePrPayments.map((pay) => (
-                              <div
-                                key={pay.id}
-                                className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white/90 px-3 py-1.5 rounded-lg border border-teal-200/80 shadow-2xs"
-                              >
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-200">
-                                    <CheckCircle className="w-3 h-3 text-teal-600" />
-                                    Dibayarkan
-                                  </span>
-                                  <span>
-                                    <span className="text-slate-400">Tanggal:</span>{' '}
-                                    <strong className="text-slate-800">{formatDateIndo(pay.paymentDate)}</strong>
-                                  </span>
-                                  <span className="text-slate-300">•</span>
-                                  <span>
-                                    <span className="text-slate-400">No. Transaksi:</span>{' '}
-                                    {pay.isTwoStep && pay.rawPayment ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: false })}
-                                        className="font-mono font-extrabold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer"
-                                        title="Klik untuk melihat detail & jurnal pengiriman bayaran"
-                                      >
-                                        {pay.paymentNumber}
-                                      </button>
-                                    ) : (
-                                      <strong className="font-mono text-teal-800">{pay.paymentNumber}</strong>
-                                    )}
-                                  </span>
-                                  <span className="text-slate-300">•</span>
-                                  <span>
-                                    <span className="text-slate-400">Kas / Bank:</span>{' '}
-                                    <strong className="text-slate-800">
-                                      {pay.methodLabel} ({pay.accountLabel})
-                                    </strong>
-                                  </span>
-                                  <span className="text-slate-300">•</span>
-                                  <span>
-                                    <span className="text-slate-400">Nominal:</span>{' '}
-                                    <strong className="font-mono text-emerald-700">{formatRupiah(pay.allocatedAmount)}</strong>
-                                  </span>
-                                  {pay.journalEntryNumber && (
-                                    <>
-                                      <span className="text-slate-300">•</span>
-                                      <span className="font-mono text-[10px] text-purple-700 font-semibold">
-                                        Jurnal: {pay.journalEntryNumber}
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-1.5">
-                                  {pay.isTwoStep && pay.rawPayment && (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: false })}
-                                        className="px-2 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded cursor-pointer"
-                                      >
-                                        Detail
-                                      </button>
-                                      {hasPermission('pay_purchase') && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: true })}
-                                          className="px-2 py-0.5 text-[10px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded cursor-pointer"
-                                        >
-                                          Batal Bayar
-                                        </button>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                    </React.Fragment>
                   );
                 })
               )}

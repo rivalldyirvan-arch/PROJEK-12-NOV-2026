@@ -270,7 +270,7 @@ export function resolveInvoicePaymentRecords({
         .map(j => j.reversedFromId)
     );
     const targetModules = invoiceType === 'purchase'
-      ? ['Pengiriman Bayaran', 'Pembelian - Pelunasan', 'Pembelian']
+      ? ['Pengiriman Bayaran', 'Pembelian (Pelunasan)', 'Pembelian - Pelunasan', 'Pembelian']
       : ['Penerimaan Bayaran', 'Penjualan'];
     const targetJournalType = invoiceType === 'purchase' ? 'Jurnal Pengeluaran Kas' : 'Jurnal Penerimaan Kas';
 
