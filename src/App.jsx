@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Navbar from './components/Navbar';
 import Sidebar, { ERP_MENU_LABELS } from './components/Sidebar';
 import SupabaseConfigModal from './components/SupabaseConfigModal';
+import ErpAiAgentDrawer from './components/ErpAiAgentDrawer';
 import Toast from './components/Toast';
 import Dashboard from './pages/Dashboard';
 import CoaModule from './pages/CoaModule';
@@ -66,7 +67,7 @@ import {
 } from './lib/databaseService';
 
 function MainAppContent() {
-  const { isAuthenticated, loading: authLoading } = useAuth();
+  const { isAuthenticated, loading: authLoading, currentUser } = useAuth();
   const { activePrefs, isPreviewing, activePreset, cancelPreview, applyPrefs } = useTheme();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
@@ -580,6 +581,30 @@ function MainAppContent() {
           </button>
         </div>
       )}
+
+      {/* Built-in AI Agent Finance & Travel ERP Drawer */}
+      <ErpAiAgentDrawer
+        erpData={{
+          coaList,
+          journalEntries: journalEntriesList,
+          salesInvoices,
+          purchaseRequests,
+          tourList,
+          tourBookings,
+          employees,
+          employeeLoans,
+          payrollRuns,
+          payments,
+          paymentAllocations
+        }}
+        vendorList={vendorList}
+        productList={productList}
+        purchaseRequests={purchaseRequests}
+        currentUser={currentUser}
+        onNavigateTab={setActiveTab}
+        onRefresh={loadData}
+        showToast={showToast}
+      />
 
       {/* Supabase Config & SQL Script Modal */}
       <SupabaseConfigModal 

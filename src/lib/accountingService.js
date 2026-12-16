@@ -1121,100 +1121,193 @@ export function buildCashFlowStatement({
   journalEntries = [],
   startDate = '',
   endDate = '',
-  priorEndDate = '' // akhir periode sebelumnya untuk hitung perubahan
+  priorEndDate = '' // akhir periode sebelumnya untuk hitung saldo awal kas
 }) {
   const effective = journalEntries.filter(j => isEffectivePostedStatus(j.status));
+  const prior = priorEndDate || (startDate ? new Date(new Date(startDate).getTime() - 86400000).toISOString().slice(0, 10) : '');
 
-  // Helper: saldo akhir suatu tanggal
-  const endBal = (acc, dt) => {
-    const net = getAccountNetBalance(acc, effective, dt);
-    return acc.normalBalance === 'Debit' ? Math.max(net, 0) : Math.max(-net, 0);
-  };
-
-  // Laba Bersih
+  // Laba Bersih periode [startDate, endDate]
   const is = buildIncomeStatement({ coaList, journalEntries, startDate, endDate });
   const netProfit = is.netProfit;
 
-  // --- AKTIVITAS OPERASI ---
-  // Penyusutan (tambah balik non-kas)
-  const depAccounts = coaList.filter(a =>
-    a.name.toLowerCase().includes('penyusutan') ||
-    a.name.toLowerCase().includes('amortisasi') ||
-    a.name.toLowerCase().includes('depreciation')
-  );
-  let totalDepreciation = 0;
-  depAccounts.forEach(acc => {
-    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    totalDepreciation += Math.max(pb.debit - pb.credit, 0);
-  });
-
-  // Perubahan modal kerja
-  const arAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('piutang usaha') || a.code.startsWith('1-1003') || a.code.startsWith('1120')));
-  const invAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('persediaan') || a.name.toLowerCase().includes('perlengkapan') || a.code.startsWith('1-1006') || a.code.startsWith('1130')));
-  const prepaidAccounts = coaList.filter(a => a.category === 'Asset' && (a.name.toLowerCase().includes('dibayar dimuka') || a.name.toLowerCase().includes('prepaid')));
-  const apAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('hutang usaha') || a.name.toLowerCase().includes('utang usaha') || a.code.startsWith('2-1001') || a.code.startsWith('2101')));
-  const accruedAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('akrual') || a.name.toLowerCase().includes('terutang') || a.name.toLowerCase().includes('masih harus dibayar') || a.code.startsWith('2-1005') || a.code.startsWith('2102')));
-
-  const calcChange = (accounts, priorDt, curDt, isAsset) => {
-    let priorSum = 0;
-    let curSum = 0;
-    accounts.forEach(acc => {
-      priorSum += endBal(acc, priorDt);
-      curSum += endBal(acc, curDt);
-    });
-    const change = curSum - priorSum;
-    // Aset meningkat = kas berkurang (negatif), Liab meningkat = kas bertambah (positif)
-    return isAsset ? -change : change;
+  // Identifikasi akun Kas & Bank secara konsisten (hanya Asset Kas/Bank, tidak termasuk Piutang/Hutang Bank)
+  const isCashAccount = (a) => {
+    if (a.category !== 'Asset') return false;
+    const code = String(a.code || '');
+    const name = String(a.name || '').toLowerCase();
+    if (name.includes('piutang') || name.includes('dibayar dimuka') || name.includes('persediaan')) return false;
+    return (
+      code === '1-1001' ||
+      code === '1-1002' ||
+      code.startsWith('1-1001') ||
+      code.startsWith('1-1002') ||
+      code.startsWith('1101') ||
+      code.startsWith('1102') ||
+      name === 'kas' ||
+      name === 'bank' ||
+      name.startsWith('kas ') ||
+      name.startsWith('bank ') ||
+      name.includes('kas kecil') ||
+      name.includes('petty cash')
+    );
   };
 
-  const prior = priorEndDate || (startDate ? new Date(new Date(startDate).getTime() - 86400000).toISOString().slice(0, 10) : '');
-  const changeAR = calcChange(arAccounts, prior, endDate, true);
-  const changeInventory = calcChange(invAccounts, prior, endDate, true);
-  const changePrepaid = calcChange(prepaidAccounts, prior, endDate, true);
-  const changeAP = calcChange(apAccounts, prior, endDate, false);
-  const changeAccrued = calcChange(accruedAccounts, prior, endDate, false);
+  const cashAccounts = coaList.filter(isCashAccount);
+  const cashCodeSet = new Set(cashAccounts.map(a => a.code));
 
-  const operatingCashFlow = netProfit + totalDepreciation + changeAR + changeInventory + changePrepaid + changeAP + changeAccrued;
+  // Helper mutasi kas dari akun neraca selama [startDate, endDate]:
+  // Pada persamaan akuntansi: ΔKas = Laba Bersih + Σ(Credit - Debit) seluruh akun Neraca non-kas
+  const cashEffectOf = (acc) => {
+    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
+    return pb.credit - pb.debit;
+  };
 
-  // --- AKTIVITAS INVESTASI ---
-  const fixedAssetAccounts = coaList.filter(a => a.category === 'Asset' && a.code.startsWith('12'));
-  let investingCashFlow = 0;
-  fixedAssetAccounts.forEach(acc => {
-    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    // Pembelian aset = arus kas negatif (debit naik)
-    investingCashFlow -= (pb.debit - pb.credit);
-  });
+  // Klasifikasi seluruh akun Neraca non-kas (100% tercakup tanpa akun terlewat)
+  const classifiedCodes = new Set(cashCodeSet);
+  const takeAccounts = (predicate) => {
+    const matched = coaList.filter(a => !classifiedCodes.has(a.code) && predicate(a));
+    matched.forEach(a => classifiedCodes.add(a.code));
+    return matched;
+  };
 
-  // --- AKTIVITAS PENDANAAN ---
-  const loanAccounts = coaList.filter(a => a.category === 'Liability' && (a.name.toLowerCase().includes('utang bank') || a.name.toLowerCase().includes('pinjaman') || a.code.startsWith('22')));
-  const capitalAccounts = coaList.filter(a => a.category === 'Equity' && (a.name.toLowerCase().includes('modal') || a.code.startsWith('31')));
-  const priveAccountsForCF = coaList.filter(a => a.category === 'Equity' && (a.name.toLowerCase().includes('prive') || a.name.toLowerCase().includes('dividen')));
+  // 1. Akumulasi Penyusutan / Amortisasi (non-kas -> masuk penyesuaian Operasi)
+  const accumDepAccounts = takeAccounts(a =>
+    a.category === 'Asset' &&
+    (String(a.name || '').toLowerCase().includes('akumulasi') ||
+      String(a.code || '').startsWith('1-159') ||
+      String(a.code || '').startsWith('1-29'))
+  );
+  const totalDepreciation = accumDepAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
 
-  let financingCashFlow = 0;
-  loanAccounts.forEach(acc => {
-    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    financingCashFlow += pb.credit - pb.debit; // utang naik = kas masuk
+  // 2. Aset Tetap (Investasi)
+  const fixedAssetAccounts = takeAccounts(a => {
+    if (a.category !== 'Asset') return false;
+    const code = String(a.code || '');
+    const name = String(a.name || '').toLowerCase();
+    return (
+      code.startsWith('1-15') ||
+      code.startsWith('1-2') ||
+      code.startsWith('12') ||
+      name.includes('aset tetap') ||
+      name.includes('peralatan') ||
+      name.includes('kendaraan') ||
+      name.includes('bangunan') ||
+      name.includes('tanah') ||
+      name.includes('inventaris')
+    );
   });
-  capitalAccounts.forEach(acc => {
-    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    financingCashFlow += pb.credit - pb.debit;
-  });
-  priveAccountsForCF.forEach(acc => {
-    const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-    financingCashFlow -= pb.debit - pb.credit;
-  });
+  const fixedAssetRows = fixedAssetAccounts.map(acc => ({
+    code: acc.code,
+    name: acc.name,
+    amount: cashEffectOf(acc)
+  }));
+  const investingCashFlow = fixedAssetRows.reduce((s, r) => s + r.amount, 0);
+
+  // 3. Pendanaan: Pinjaman Jangka Panjang / Utang Bank + Seluruh Ekuitas
+  const loanAccounts = takeAccounts(a =>
+    a.category === 'Liability' &&
+    (String(a.code || '').startsWith('2-15') ||
+      String(a.code || '').startsWith('2-2') ||
+      String(a.code || '').startsWith('22') ||
+      String(a.name || '').toLowerCase().includes('utang bank') ||
+      String(a.name || '').toLowerCase().includes('hutang bank') ||
+      String(a.name || '').toLowerCase().includes('pinjaman jangka panjang'))
+  );
+  const equityAccounts = takeAccounts(a => a.category === 'Equity');
+  const financingCashFlow = [...loanAccounts, ...equityAccounts].reduce((s, acc) => s + cashEffectOf(acc), 0);
+
+  // 4. Perubahan Modal Kerja (Aktivitas Operasi) — seluruh Aset Lancar Non-Kas & Liabilitas Lancar
+  const arAccounts = takeAccounts(a =>
+    a.category === 'Asset' &&
+    (String(a.name || '').toLowerCase().includes('piutang') ||
+      String(a.code || '').startsWith('1-1003') ||
+      String(a.code || '').startsWith('1-1004') ||
+      String(a.code || '').startsWith('1-1005') ||
+      String(a.code || '').startsWith('112'))
+  );
+  const invAccounts = takeAccounts(a =>
+    a.category === 'Asset' &&
+    (String(a.name || '').toLowerCase().includes('persediaan') ||
+      String(a.name || '').toLowerCase().includes('perlengkapan') ||
+      String(a.code || '').startsWith('1-1006') ||
+      String(a.code || '').startsWith('1130'))
+  );
+  const prepaidAccounts = takeAccounts(a =>
+    a.category === 'Asset' &&
+    (String(a.name || '').toLowerCase().includes('dibayar dimuka') ||
+      String(a.name || '').toLowerCase().includes('prepaid') ||
+      String(a.name || '').toLowerCase().includes('ppn masukan') ||
+      String(a.code || '').startsWith('1-1007') ||
+      String(a.code || '').startsWith('1-1008'))
+  );
+  const otherCurrentAssetAccounts = takeAccounts(a => a.category === 'Asset');
+
+  const apAccounts = takeAccounts(a =>
+    a.category === 'Liability' &&
+    (String(a.name || '').toLowerCase().includes('hutang usaha') ||
+      String(a.name || '').toLowerCase().includes('utang usaha') ||
+      String(a.code || '').startsWith('2-1001') ||
+      String(a.code || '').startsWith('2101'))
+  );
+  const unearnedAccounts = takeAccounts(a =>
+    a.category === 'Liability' &&
+    (String(a.name || '').toLowerCase().includes('diterima di muka') ||
+      String(a.name || '').toLowerCase().includes('diterima dimuka') ||
+      String(a.name || '').toLowerCase().includes('uang muka') ||
+      String(a.name || '').toLowerCase().includes('kewajiban kontrak') ||
+      String(a.code || '').startsWith('2-1002') ||
+      String(a.code || '').startsWith('2-1003'))
+  );
+  const taxPayrollLiabAccounts = takeAccounts(a =>
+    a.category === 'Liability' &&
+    (String(a.name || '').toLowerCase().includes('pajak') ||
+      String(a.name || '').toLowerCase().includes('ppn') ||
+      String(a.name || '').toLowerCase().includes('pph') ||
+      String(a.name || '').toLowerCase().includes('gaji') ||
+      String(a.name || '').toLowerCase().includes('bpjs') ||
+      String(a.code || '').startsWith('2-1004') ||
+      String(a.code || '').startsWith('2-1005') ||
+      String(a.code || '').startsWith('2-1006') ||
+      String(a.code || '').startsWith('2-1007') ||
+      String(a.code || '').startsWith('2-1008') ||
+      String(a.code || '').startsWith('2-1011'))
+  );
+  const accruedAccounts = takeAccounts(a => a.category === 'Liability');
+
+  const changeAR = arAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeInventory = invAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changePrepaid = prepaidAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeOtherCurrentAssets = otherCurrentAssetAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeAP = apAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeUnearnedRevenue = unearnedAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeTaxAndPayrollLiabilities = taxPayrollLiabAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+  const changeAccrued = accruedAccounts.reduce((s, acc) => s + cashEffectOf(acc), 0);
+
+  const operatingCashFlow =
+    netProfit +
+    totalDepreciation +
+    changeAR +
+    changeInventory +
+    changePrepaid +
+    changeOtherCurrentAssets +
+    changeAP +
+    changeUnearnedRevenue +
+    changeTaxAndPayrollLiabilities +
+    changeAccrued;
 
   // Perubahan kas bersih
   const netCashChange = operatingCashFlow + investingCashFlow + financingCashFlow;
 
-  // Saldo kas
-  const cashAccounts = coaList.filter(a => a.category === 'Asset' && (a.code.startsWith('1101') || a.code.startsWith('1102') || a.name.toLowerCase().includes('kas') || a.name.toLowerCase().includes('bank')));
+  // Saldo kas awal & akhir sesuai Buku Besar (GL) tanpa clamping negatif
   let openingCash = 0;
   let closingCash = 0;
   cashAccounts.forEach(acc => {
-    openingCash += endBal(acc, prior);
-    closingCash += endBal(acc, endDate);
+    openingCash += prior ? getAccountNetBalance(acc, effective, prior) : 0;
+    closingCash += getAccountNetBalance(acc, effective, endDate);
   });
+
+  const calculatedEndingCash = openingCash + netCashChange;
+  const difference = calculatedEndingCash - closingCash;
 
   return {
     startDate,
@@ -1225,22 +1318,24 @@ export function buildCashFlowStatement({
     changeAR,
     changeInventory,
     changePrepaid,
+    changeOtherCurrentAssets,
     changeAP,
+    changeUnearnedRevenue,
+    changeTaxAndPayrollLiabilities,
     changeAccrued,
     operatingCashFlow,
     // Investasi
     investingCashFlow,
-    fixedAssetAccounts: fixedAssetAccounts.map(acc => {
-      const pb = getPeriodBalance(acc.code, effective, startDate, endDate);
-      return { code: acc.code, name: acc.name, amount: -(pb.debit - pb.credit) };
-    }),
+    fixedAssetAccounts: fixedAssetRows,
     // Pendanaan
     financingCashFlow,
     // Total
     netCashChange,
     openingCash,
     closingCash,
-    reconciled: Math.abs((openingCash + netCashChange) - closingCash) < 1
+    calculatedEndingCash,
+    difference,
+    reconciled: Math.abs(difference) < 1
   };
 }
 
