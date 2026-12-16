@@ -443,6 +443,7 @@ function MainAppContent() {
                   taxSettings={taxSettings}
                   payments={payments}
                   paymentAllocations={paymentAllocations}
+                  journalEntries={journalEntriesList}
                   journalSequences={journalSequences}
                   accountingPeriods={accountingPeriods}
                   onRefresh={loadData}
@@ -474,6 +475,7 @@ function MainAppContent() {
                   journalEntries={journalEntriesList}
                   payments={payments}
                   paymentAllocations={paymentAllocations}
+                  journalEntries={journalEntriesList}
                   journalSequences={journalSequences}
                   accountingPeriods={accountingPeriods}
                   onRefresh={loadData}

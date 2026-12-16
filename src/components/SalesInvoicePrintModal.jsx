@@ -103,7 +103,25 @@ export default function SalesInvoicePrintModal({
     ? Number(invoice.remainingAmount)
     : Math.max(0, totalAmount - paidAmount - advanceAllocated - withheldPphAmount);
 
-  const payments = Array.isArray(invoice.paymentHistory) ? invoice.paymentHistory : [];
+  const activeTwoStepForPrint = (twoStepPayments || [])
+    .filter((p) => p.status !== 'Void' && Number(p.allocatedAmount ?? p.totalAmount) > 0)
+    .map((p) => ({
+      id: p.id,
+      paymentDate: p.paymentDate,
+      referenceNo: p.paymentNumber,
+      cashAccountCode: p.cashAccountCode,
+      cashAccountName: p.cashAccountName || (p.paymentMethod === 'kas' ? 'Kas' : 'Bank'),
+      amount: Number(p.allocatedAmount ?? p.totalAmount ?? 0)
+    }));
+  const legacyPayments = Array.isArray(invoice.paymentHistory)
+    ? invoice.paymentHistory.filter(
+        (h) =>
+          h.status !== 'Void' &&
+          Number(h.amount ?? h.allocatedAmount) > 0 &&
+          !activeTwoStepForPrint.some((tp) => tp.referenceNo === (h.referenceNo || h.paymentNumber))
+      )
+    : [];
+  const payments = [...activeTwoStepForPrint, ...legacyPayments];
 
   const logoSizePx = settings.logoSize === 'sm' ? 36 : settings.logoSize === 'lg' ? 68 : 50;
 

@@ -4919,19 +4919,44 @@ export async function createTwoStepPayment({
         payments: updatedPayments,
         allocations: updatedAllocs
       });
+      const historyItem = {
+        id: newPayment.id,
+        paymentNumber: finalPaymentNo,
+        referenceNo: finalPaymentNo,
+        paymentDate,
+        paymentMethod: paymentMethod === 'kas' ? 'Kas' : 'Bank',
+        cashAccountCode,
+        cashAccountName: resolvedCashName,
+        accountCode: cashAccountCode,
+        accountName: resolvedCashName,
+        amount: Number(alloc.amount),
+        allocatedAmount: Number(alloc.amount),
+        remainingPayable: calc.remainingAmount,
+        status: 'Posted',
+        journalEntryNumber: journal.entryNumber,
+        notes
+      };
+      const prevHist = Array.isArray(inv.paymentHistory) ? inv.paymentHistory : [];
+      const nextHistory = [
+        historyItem,
+        ...prevHist.filter(h => (h.paymentNumber || h.referenceNo) !== finalPaymentNo)
+      ];
+
       if (invoiceType === 'sales') {
         await saveSalesInvoice({
           ...inv,
           paidAmount: calc.paidAmount,
           remainingAmount: calc.remainingAmount,
-          status: calc.status
+          status: calc.status,
+          paymentHistory: nextHistory
         }, { postNow: false, currentUser });
       } else {
         await savePurchaseRequest({
           ...inv,
           paidAmount: calc.paidAmount,
           remainingPayable: calc.remainingAmount,
-          status: calc.status
+          status: calc.status,
+          paymentHistory: nextHistory
         });
       }
     }
@@ -5070,12 +5095,21 @@ export async function voidTwoStepPayment(payment, reason = '', currentUser = nul
         allocations: existingAllocations
       });
 
+      const cleanedHistory = Array.isArray(inv.paymentHistory)
+        ? inv.paymentHistory.map(h =>
+            h.id === payment.id || (h.paymentNumber || h.referenceNo) === payment.paymentNumber
+              ? { ...h, status: 'Void', allocatedAmount: 0, amount: 0, voidReason: cleanReason }
+              : h
+          )
+        : [];
+
       if (alloc.invoiceType === 'sales') {
         const saved = await saveSalesInvoice({
           ...inv,
           paidAmount: calc.paidAmount,
           remainingAmount: calc.remainingAmount,
-          status: calc.status
+          status: calc.status,
+          paymentHistory: cleanedHistory
         }, { postNow: false, currentUser });
         updatedInvoices.push(saved);
       } else {
@@ -5083,7 +5117,8 @@ export async function voidTwoStepPayment(payment, reason = '', currentUser = nul
           ...inv,
           paidAmount: calc.paidAmount,
           remainingPayable: calc.remainingAmount,
-          status: calc.status
+          status: calc.status,
+          paymentHistory: cleanedHistory
         });
         updatedInvoices.push(saved);
       }

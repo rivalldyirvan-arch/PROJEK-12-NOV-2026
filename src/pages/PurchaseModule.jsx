@@ -46,7 +46,7 @@ import { useAuth } from '../lib/authContext';
 import PurchasePrintPreviewModal from './PurchasePrintPreviewModal';
 import CreatePaymentModal from '../components/CreatePaymentModal';
 import PaymentDetailModal from '../components/PaymentDetailModal';
-import { getInvoicePaymentsList, validateInvoiceCanBeDeletedOrVoided, filterCashBankAccounts } from '../lib/paymentService';
+import { getInvoicePaymentsList, validateInvoiceCanBeDeletedOrVoided, filterCashBankAccounts, resolveInvoicePaymentRecords } from '../lib/paymentService';
 import SearchableSelect from '../components/SearchableSelect';
 import HierarchicalCoaSelect from '../components/HierarchicalCoaSelect';
 import { COMMON_UNITS, PRODUCT_CATEGORIES } from './ProductModule';
@@ -1413,7 +1413,7 @@ export default function PurchaseModule({
     return entries;
   };
 
-  // 2. Jurnal Pelunasan Kas & Pemotongan Hutang PPh (Saat Lunas)
+  // 2. Jurnal Pelunasan Kas & Pemotongan Hutang PPh (Saat Lunas / Dibayar)
   const buildPaymentJournalEntries = (pr) => {
     const entries = [];
     const dpp = Number(pr.dpp) || Number(pr.subtotal) || 0;
@@ -1422,12 +1422,21 @@ export default function PurchaseModule({
     const grossPayable = dpp + ppnAmount;
     const netPayable = Number(pr.totalPayable) || (grossPayable - pphAmount);
     const vendor = vendorList.find(v => v.id === pr.vendorId);
-    const lastPayment = Array.isArray(pr.paymentHistory) && pr.paymentHistory.length > 0 ? pr.paymentHistory[0] : null;
+    const resolvedPays = resolveInvoicePaymentRecords({
+      invoice: pr,
+      invoiceType: 'purchase',
+      payments,
+      allocations: paymentAllocations,
+      journalEntries,
+      coaList,
+      includeVoid: false
+    });
+    const lastPayment = resolvedPays[0] || (Array.isArray(pr.paymentHistory) && pr.paymentHistory.length > 0 ? pr.paymentHistory[0] : null);
 
     // 1. Debit: Hutang Usaha (Menutup Hutang Usaha dari Jurnal 1)
-    const apCoa = coaList.find(c => c.code === (pr.coaCreditAccount || '2101')) || {
-      code: '2101',
-      name: 'Hutang Usaha (AP)'
+    const apCoa = coaList.find(c => c.code === (pr.coaCreditAccount || '2-1001')) || {
+      code: pr.coaCreditAccount || '2-1001',
+      name: 'Hutang Usaha (Vendor)'
     };
     entries.push({
       no: 1,
@@ -1452,20 +1461,33 @@ export default function PurchaseModule({
       });
     }
 
-    // 3. Kredit: Kas & Bank (Pembayaran Net)
-    const payCoaCode = lastPayment?.accountCode || '1-1002';
-    const payCoa = coaList.find(c => c.code === payCoaCode) || {
-      code: payCoaCode,
-      name: lastPayment?.accountName || 'Bank BCA Operasional'
-    };
-    entries.push({
-      no: entries.length + 1,
-      type: 'Kredit',
-      coaCode: payCoa.code,
-      coaName: payCoa.name,
-      description: `Pembayaran Net via ${lastPayment?.paymentMethod || 'Bank'} kepada ${pr.vendorName || vendor?.name || '-'}`,
-      amount: netPayable
-    });
+    // 3. Kredit: Kas & Bank (Pembayaran Net — tampil per transaksi pembayaran aktual jika ada cicilan)
+    if (resolvedPays.length > 0) {
+      resolvedPays.forEach((pay) => {
+        entries.push({
+          no: entries.length + 1,
+          type: 'Kredit',
+          coaCode: pay.cashAccountCode || '1-1002',
+          coaName: pay.cashAccountName || 'Bank',
+          description: `Pembayaran ${pay.paymentNumber} (${pay.methodLabel}) tgl ${pay.paymentDate} kepada ${pr.vendorName || vendor?.name || '-'}`,
+          amount: Number(pay.allocatedAmount) || netPayable
+        });
+      });
+    } else {
+      const payCoaCode = lastPayment?.accountCode || lastPayment?.cashAccountCode || '1-1002';
+      const payCoa = coaList.find(c => c.code === payCoaCode) || {
+        code: payCoaCode,
+        name: lastPayment?.accountName || lastPayment?.cashAccountName || 'Bank'
+      };
+      entries.push({
+        no: entries.length + 1,
+        type: 'Kredit',
+        coaCode: payCoa.code,
+        coaName: payCoa.name,
+        description: `Pembayaran Net via ${lastPayment?.paymentMethod || 'Bank'} kepada ${pr.vendorName || vendor?.name || '-'}`,
+        amount: netPayable
+      });
+    }
 
     return entries;
   };
@@ -1693,11 +1715,28 @@ export default function PurchaseModule({
                   };
 
                   const payableAmount = pr.remainingPayable !== undefined ? pr.remainingPayable : pr.totalPayable;
+                  const activePrPayments = resolveInvoicePaymentRecords({
+                    invoice: pr,
+                    invoiceType: 'purchase',
+                    payments,
+                    allocations: paymentAllocations,
+                    journalEntries,
+                    coaList,
+                    includeVoid: false
+                  });
 
                   return (
-                    <tr key={pr.id} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3.5 px-4 font-mono font-bold text-slate-900">
-                        {pr.requestNumber}
+                    <React.Fragment key={pr.id}>
+                    <tr className={`hover:bg-slate-50/70 transition ${activePrPayments.length > 0 ? 'border-b-0' : ''}`}>
+                      <td className="py-3.5 px-4 font-mono font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setPrintPR(pr)}
+                          title="Klik untuk membuka detail pengajuan & riwayat pembayaran 2 langkah"
+                          className="text-indigo-700 hover:text-indigo-900 hover:underline font-mono font-bold cursor-pointer text-left"
+                        >
+                          {pr.requestNumber}
+                        </button>
                       </td>
                       <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
                         {formatDateIndo(pr.requestDate)}
@@ -1921,17 +1960,110 @@ export default function PurchaseModule({
                           {pr.status === 'Lunas' && hasPermission('pay_purchase') && (
                             <button
                               type="button"
-                              onClick={() => handleOpenCancelPayment(pr)}
+                              onClick={() => {
+                                if (activePrPayments[0]?.isTwoStep && activePrPayments[0]?.rawPayment) {
+                                  setSelectedPaymentDetail({ payment: activePrPayments[0].rawPayment, openVoidDirectly: true });
+                                } else {
+                                  handleOpenCancelPayment(pr);
+                                }
+                              }}
                               className="px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-md transition flex items-center gap-1 cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3" />
-                              <span>Batalkan Lunas</span>
+                              <span>Batalkan Pembayaran</span>
                             </button>
                           )}
 
                         </div>
                       </td>
                     </tr>
+
+                    {/* SUB-BARIS INFORMASI PEMBAYARAN (SOP 2 LANGKAH — PENGIRIMAN BAYARAN) */}
+                    {activePrPayments.length > 0 && (
+                      <tr className="bg-teal-50/45 border-t border-dashed border-teal-200/80">
+                        <td colSpan={11} className="py-2 px-4">
+                          <div className="flex flex-col gap-1.5">
+                            {activePrPayments.map((pay) => (
+                              <div
+                                key={pay.id}
+                                className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white/90 px-3 py-1.5 rounded-lg border border-teal-200/80 shadow-2xs"
+                              >
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-700">
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-200">
+                                    <CheckCircle className="w-3 h-3 text-teal-600" />
+                                    Dibayarkan
+                                  </span>
+                                  <span>
+                                    <span className="text-slate-400">Tanggal:</span>{' '}
+                                    <strong className="text-slate-800">{formatDateIndo(pay.paymentDate)}</strong>
+                                  </span>
+                                  <span className="text-slate-300">•</span>
+                                  <span>
+                                    <span className="text-slate-400">No. Transaksi:</span>{' '}
+                                    {pay.isTwoStep && pay.rawPayment ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: false })}
+                                        className="font-mono font-extrabold text-indigo-700 hover:text-indigo-900 hover:underline cursor-pointer"
+                                        title="Klik untuk melihat detail & jurnal pengiriman bayaran"
+                                      >
+                                        {pay.paymentNumber}
+                                      </button>
+                                    ) : (
+                                      <strong className="font-mono text-teal-800">{pay.paymentNumber}</strong>
+                                    )}
+                                  </span>
+                                  <span className="text-slate-300">•</span>
+                                  <span>
+                                    <span className="text-slate-400">Kas / Bank:</span>{' '}
+                                    <strong className="text-slate-800">
+                                      {pay.methodLabel} ({pay.accountLabel})
+                                    </strong>
+                                  </span>
+                                  <span className="text-slate-300">•</span>
+                                  <span>
+                                    <span className="text-slate-400">Nominal:</span>{' '}
+                                    <strong className="font-mono text-emerald-700">{formatRupiah(pay.allocatedAmount)}</strong>
+                                  </span>
+                                  {pay.journalEntryNumber && (
+                                    <>
+                                      <span className="text-slate-300">•</span>
+                                      <span className="font-mono text-[10px] text-purple-700 font-semibold">
+                                        Jurnal: {pay.journalEntryNumber}
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5">
+                                  {pay.isTwoStep && pay.rawPayment && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: false })}
+                                        className="px-2 py-0.5 text-[10px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded cursor-pointer"
+                                      >
+                                        Detail
+                                      </button>
+                                      {hasPermission('pay_purchase') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedPaymentDetail({ payment: pay.rawPayment, openVoidDirectly: true })}
+                                          className="px-2 py-0.5 text-[10px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded cursor-pointer"
+                                        >
+                                          Batal Bayar
+                                        </button>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })
               )}
@@ -2602,12 +2734,22 @@ export default function PurchaseModule({
       {printPR && (() => {
         const activePrintPR = purchaseRequests.find(p => p.id === printPR.id) || printPR;
         const prTwoStepPayments = getInvoicePaymentsList('purchase', activePrintPR.id, payments, paymentAllocations);
+        const prResolvedPayments = resolveInvoicePaymentRecords({
+          invoice: activePrintPR,
+          invoiceType: 'purchase',
+          payments,
+          allocations: paymentAllocations,
+          journalEntries,
+          coaList,
+          includeVoid: true
+        });
         return (
           <PurchasePrintPreviewModal
             pr={activePrintPR}
             vendor={vendorList.find(v => v.id === activePrintPR.vendorId)}
             coaList={coaList}
             twoStepPayments={prTwoStepPayments}
+            resolvedPayments={prResolvedPayments}
             onClose={() => setPrintPR(null)}
             onDelete={activePrintPR.status === 'Lunas' ? (pr) => {
               setPrintPR(null);
@@ -3524,9 +3666,18 @@ export default function PurchaseModule({
         const totalCredit2 = paymentEntries.filter(e => e.type === 'Kredit').reduce((s, e) => s + e.amount, 0);
         const isBalanced2 = Math.abs(totalDebit2 - totalCredit2) < 1;
 
-        const lastPayment = Array.isArray(journalModalPR.paymentHistory) && journalModalPR.paymentHistory.length > 0
+        const modalPrPayments = resolveInvoicePaymentRecords({
+          invoice: journalModalPR,
+          invoiceType: 'purchase',
+          payments,
+          allocations: paymentAllocations,
+          journalEntries,
+          coaList,
+          includeVoid: false
+        });
+        const lastPayment = modalPrPayments[0] || (Array.isArray(journalModalPR.paymentHistory) && journalModalPR.paymentHistory.length > 0
           ? journalModalPR.paymentHistory[0]
-          : null;
+          : null);
         const paymentDateStr = lastPayment?.paymentDate || journalModalPR.paymentDate || journalModalPR.requestDate;
 
         return (
@@ -3663,9 +3814,12 @@ export default function PurchaseModule({
                         </div>
 
                         <div className="px-3 py-2 bg-teal-50/60 rounded-lg border border-teal-100 mb-3 text-[11px] text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
-                          <div><span className="font-semibold text-slate-700">Tanggal Bayar:</span> {paymentDateStr}</div>
-                          <div><span className="font-semibold text-slate-700">Metode:</span> {lastPayment?.paymentMethod || 'Bank'}</div>
-                          <div><span className="font-semibold text-slate-700">Akun:</span> {lastPayment?.accountName || 'Bank BCA Operasional'}</div>
+                          <div><span className="font-semibold text-slate-700">Tanggal Bayar:</span> {formatDateIndo(paymentDateStr)}</div>
+                          {lastPayment?.paymentNumber && (
+                            <div><span className="font-semibold text-slate-700">No. Transaksi:</span> <span className="font-mono font-bold text-indigo-700">{lastPayment.paymentNumber}</span></div>
+                          )}
+                          <div><span className="font-semibold text-slate-700">Metode:</span> {lastPayment?.methodLabel || lastPayment?.paymentMethod || 'Transfer Bank'}</div>
+                          <div><span className="font-semibold text-slate-700">Akun:</span> {lastPayment?.accountLabel || lastPayment?.accountName || '1-1002 - Bank'}</div>
                         </div>
 
                         {/* Table 2 */}

@@ -152,6 +152,188 @@ export function getInvoicePaymentsList(invoiceType, invoiceId, payments = [], al
 }
 
 /**
+ * Normalisasi & satukan seluruh catatan pembayaran atas suatu Invoice / Pengajuan Pembelian
+ * (menggabungkan Two-Step Payments + paymentHistory + fallback pemulihan dari Jurnal Umum)
+ * sehingga selalu menampilkan Tanggal Bayar, Nomor Transaksi, Nama Akun Bank/Kas, dan Nominal.
+ */
+export function resolveInvoicePaymentRecords({
+  invoice,
+  invoiceType = 'purchase',
+  payments = [],
+  allocations = [],
+  journalEntries = [],
+  coaList = [],
+  includeVoid = false
+} = {}) {
+  if (!invoice) return [];
+  const coaMap = new Map((coaList || []).map(c => [c.code, c]));
+
+  const formatBankOrCashInfo = (methodRaw, codeRaw, nameRaw) => {
+    const code = String(codeRaw || '').trim();
+    const coaObj = code ? coaMap.get(code) : null;
+    const name = String(nameRaw || coaObj?.name || '').trim();
+    const mLow = String(methodRaw || '').trim().toLowerCase();
+    const isKas =
+      mLow === 'kas' ||
+      code === '1-1001' ||
+      code.startsWith('1-1001') ||
+      code.startsWith('1101') ||
+      /\bkas\b|petty/i.test(name);
+    const isDeposit = mLow === 'deposit';
+
+    const methodLabel = isDeposit ? 'Deposit' : isKas ? 'Kas / Tunai' : 'Transfer Bank';
+    const accountLabel = code && name
+      ? `${code} - ${name}`
+      : name || code || (isKas ? '1-1001 - Kas' : '1-1002 - Bank');
+
+    return {
+      isKas,
+      methodLabel,
+      cashAccountCode: code || (isKas ? '1-1001' : '1-1002'),
+      cashAccountName: name || (isKas ? 'Kas' : 'Bank'),
+      accountLabel
+    };
+  };
+
+  const results = [];
+  const seenNumbers = new Set();
+
+  // 1. Sumber Utama: Two-Step Payments (payments + payment_allocations)
+  const twoStep = getInvoicePaymentsList(invoiceType, invoice.id, payments, allocations);
+  for (const p of twoStep) {
+    if (!includeVoid && p.status === 'Void') continue;
+    const info = formatBankOrCashInfo(p.paymentMethod, p.cashAccountCode, p.cashAccountName);
+    const num = String(p.paymentNumber || '').trim();
+    if (num) seenNumbers.add(num.toLowerCase());
+    results.push({
+      id: p.id,
+      paymentNumber: num || '-',
+      paymentDate: p.paymentDate || '',
+      paymentMethod: p.paymentMethod || (info.isKas ? 'kas' : 'bank'),
+      methodLabel: info.methodLabel,
+      cashAccountCode: info.cashAccountCode,
+      cashAccountName: info.cashAccountName,
+      accountLabel: info.accountLabel,
+      allocatedAmount: Number(p.allocatedAmount ?? p.totalAmount ?? 0),
+      status: p.status || 'Posted',
+      journalEntryNumber: p.journalEntryNumber || '',
+      notes: p.notes || '',
+      isTwoStep: true,
+      rawPayment: p
+    });
+  }
+
+  // 2. Sumber Kedua: Riwayat pada field paymentHistory (kompatibilitas pembayaran kelompok / lama)
+  const legacyHistory = Array.isArray(invoice.paymentHistory) ? invoice.paymentHistory : [];
+  for (let i = 0; i < legacyHistory.length; i++) {
+    const h = legacyHistory[i];
+    const amt = Number(h.allocatedAmount ?? h.amount ?? 0);
+    const st = String(h.status || 'Posted');
+    if (st === 'Void' && !includeVoid) continue;
+    if (amt <= 0) continue;
+    const num = String(h.paymentNumber || h.referenceNo || '').trim();
+    if (num && seenNumbers.has(num.toLowerCase())) continue;
+    if (num) seenNumbers.add(num.toLowerCase());
+
+    const info = formatBankOrCashInfo(h.paymentMethod, h.accountCode || h.cashAccountCode, h.accountName || h.cashAccountName);
+    results.push({
+      id: h.id || `hist-${invoice.id}-${i}`,
+      paymentNumber: num || '-',
+      paymentDate: h.paymentDate || '',
+      paymentMethod: h.paymentMethod || (info.isKas ? 'kas' : 'bank'),
+      methodLabel: info.methodLabel,
+      cashAccountCode: info.cashAccountCode,
+      cashAccountName: info.cashAccountName,
+      accountLabel: info.accountLabel,
+      allocatedAmount: amt,
+      status: st === 'Void' ? 'Void' : 'Posted',
+      journalEntryNumber: h.journalEntryNumber || '',
+      notes: h.notes || '',
+      isTwoStep: false,
+      rawPayment: null
+    });
+  }
+
+  // 3. Sumber Ketiga (Fallback Pemulihan dari Jurnal Umum jika PR/Invoice sudah Lunas/Sebagian tapi histori belum tersinkron)
+  const activeResults = results.filter(r => r.status !== 'Void');
+  const invNumber = String(invoiceType === 'purchase' ? (invoice.requestNumber || invoice.prNumber || '') : (invoice.invoiceNumber || '')).trim();
+  const isPaidState =
+    invoice.status === 'Lunas' ||
+    invoice.status === 'Dibayar Sebagian' ||
+    invoice.status === 'Sebagian Dibayar' ||
+    Number(invoice.paidAmount) > 0;
+
+  if (activeResults.length === 0 && isPaidState && invNumber && Array.isArray(journalEntries) && journalEntries.length > 0) {
+    const reversedIds = new Set(
+      journalEntries
+        .filter(j => j.reversedFromId)
+        .map(j => j.reversedFromId)
+    );
+    const targetModules = invoiceType === 'purchase'
+      ? ['Pengiriman Bayaran', 'Pembelian - Pelunasan', 'Pembelian']
+      : ['Penerimaan Bayaran', 'Penjualan'];
+    const targetJournalType = invoiceType === 'purchase' ? 'Jurnal Pengeluaran Kas' : 'Jurnal Penerimaan Kas';
+
+    const matchedJournals = journalEntries.filter(j => {
+      if (j.status !== 'Posted' || reversedIds.has(j.id)) return false;
+      if (String(j.entryNumber || '').startsWith('REV-')) return false;
+      const isPayJournal =
+        j.journalType === targetJournalType ||
+        targetModules.includes(j.sourceModule) && /bayar|pelunasan|penerimaan|pengiriman/i.test(`${j.sourceModule} ${j.description || ''}`);
+      if (!isPayJournal) return false;
+      const hay = `${j.referenceNo || ''} ${j.description || ''} ${(j.lines || []).map(l => l.description || '').join(' ')}`;
+      return hay.includes(invNumber);
+    });
+
+    for (const j of matchedJournals) {
+      const cashLine = (j.lines || []).find(l => {
+        const sideVal = invoiceType === 'purchase' ? Number(l.credit) : Number(l.debit);
+        if (sideVal <= 0) return false;
+        const c = String(l.accountCode || '');
+        const n = String(l.accountName || coaMap.get(c)?.name || '');
+        return c.startsWith('1-1001') || c.startsWith('1-1002') || c.startsWith('110') || /kas|bank|bca|mandiri|bni|bri|bsi|cimb/i.test(n);
+      });
+      const invAllocLine = (j.lines || []).find(l => String(l.description || '').includes(invNumber));
+      const allocAmt = Number(
+        (invoiceType === 'purchase' ? invAllocLine?.debit : invAllocLine?.credit) ||
+        (invoiceType === 'purchase' ? cashLine?.credit : cashLine?.debit) ||
+        invoice.paidAmount ||
+        invoice.totalPayable ||
+        invoice.totalAmount ||
+        0
+      );
+      const txNo = String(j.referenceNo || j.entryNumber || '').trim();
+      if (txNo && seenNumbers.has(txNo.toLowerCase())) continue;
+      if (txNo) seenNumbers.add(txNo.toLowerCase());
+
+      const info = formatBankOrCashInfo(
+        '',
+        cashLine?.accountCode || '',
+        cashLine?.accountName || ''
+      );
+      results.push({
+        id: `jrec-${j.id}`,
+        paymentNumber: txNo || j.entryNumber || '-',
+        paymentDate: j.entryDate || '',
+        paymentMethod: info.isKas ? 'kas' : 'bank',
+        methodLabel: info.methodLabel,
+        cashAccountCode: info.cashAccountCode,
+        cashAccountName: info.cashAccountName,
+        accountLabel: info.accountLabel,
+        allocatedAmount: allocAmt,
+        status: 'Posted',
+        journalEntryNumber: j.entryNumber || '',
+        notes: j.description || '',
+        isTwoStep: false,
+        rawPayment: null
+      });
+    }
+  }
+
+  return results.sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
+}
+
+/**
  * Hitung status, total dibayar, dan sisa tagihan invoice secara murni dari alokasi pembayaran aktif.
  * @param {'purchase'|'sales'} invoiceType
  */
