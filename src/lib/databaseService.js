@@ -5202,25 +5202,70 @@ export async function resetTestingData() {
 // 15. MODUL KARYAWAN, PINJAMAN, BPJS, PPh 21 & PENGGAJIAN (PAYROLL)
 // ============================================================================
 
+function normalizePayrollSettings(raw) {
+  if (!raw || typeof raw !== 'object') return DEFAULT_PAYROLL_SETTINGS;
+  return {
+    ...DEFAULT_PAYROLL_SETTINGS,
+    ...raw,
+    coa: { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(raw.coa || {}) }
+  };
+}
+
 export async function fetchPayrollSettings() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('payroll_settings')
+        .select('settings')
+        .eq('id', 'default')
+        .maybeSingle();
+      if (!error && data?.settings && typeof data.settings === 'object' && Object.keys(data.settings).length > 0) {
+        const normalized = normalizePayrollSettings(data.settings);
+        setLocal(STORAGE_KEYS.PAYROLL_SETTINGS, normalized);
+        return normalized;
+      }
+      if (error && !String(error.message || '').toLowerCase().includes('does not exist') && error.code !== 'PGRST205') {
+        console.warn('Supabase fetch payroll_settings error:', error.message);
+      }
+    } catch (err) {
+      console.warn('Error fetching payroll_settings from Supabase:', err);
+    }
+  }
+
   const saved = getLocal(STORAGE_KEYS.PAYROLL_SETTINGS, null);
   if (saved && typeof saved === 'object') {
-    return {
-      ...DEFAULT_PAYROLL_SETTINGS,
-      ...saved,
-      coa: { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(saved.coa || {}) }
-    };
+    return normalizePayrollSettings(saved);
   }
   return DEFAULT_PAYROLL_SETTINGS;
 }
 
-export async function savePayrollSettings(settings) {
-  const normalized = {
-    ...DEFAULT_PAYROLL_SETTINGS,
-    ...settings,
-    coa: { ...DEFAULT_PAYROLL_SETTINGS.coa, ...(settings?.coa || {}) }
-  };
+export async function savePayrollSettings(settings, currentUser = null) {
+  const normalized = normalizePayrollSettings(settings);
   setLocal(STORAGE_KEYS.PAYROLL_SETTINGS, normalized);
+
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { error } = await supabase
+        .from('payroll_settings')
+        .upsert(
+          {
+            id: 'default',
+            settings: normalized,
+            updated_by: currentUser?.fullName || null,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'id' }
+        );
+      if (error) {
+        console.warn('Supabase save payroll_settings error:', error.message);
+      }
+    } catch (err) {
+      console.warn('Error saving payroll_settings to Supabase:', err);
+    }
+  }
+
   return normalized;
 }
 

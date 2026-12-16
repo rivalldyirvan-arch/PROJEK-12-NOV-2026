@@ -387,8 +387,8 @@ export default function EmployeePayrollModule({
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
-    await savePayrollSettings(cfgForm);
-    showToast?.('Pengaturan tarif BPJS & COA Penggajian berhasil disimpan.', 'success');
+    await savePayrollSettings(cfgForm, currentUser);
+    showToast?.('Pengaturan tarif BPJS & COA Penggajian berhasil disimpan & disinkronkan ke Supabase.', 'success');
     await onRefresh?.();
   };
 
