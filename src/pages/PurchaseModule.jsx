@@ -1813,12 +1813,9 @@ export default function PurchaseModule({
                         </div>
                       </td>
 
-                      {/* Kolom 10: Aksi & Workflow */}
-                      <td className="py-3.5 px-4 text-center align-middle whitespace-nowrap">
-                        <div className="flex flex-col items-center gap-1.5 py-1">
-
-                          {/* Row 1: Edit + Cetak + Tindakan + Jurnal */}
-                          <div className="flex items-center gap-1 flex-wrap justify-center">
+                      {/* Kolom 10: Aksi & Workflow (1 baris menyamping ke kanan) */}
+                      <td className="py-3.5 px-4 text-left align-middle whitespace-nowrap">
+                        <div className="flex items-center justify-start gap-1.5 flex-nowrap whitespace-nowrap py-1">
 
                             {/* 1. EDIT */}
                             <button
@@ -1908,49 +1905,48 @@ export default function PurchaseModule({
                             {/* 4. LIHAT JURNAL */}
                             <button
                               onClick={() => setJournalModalPR(pr)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100 rounded-lg transition shadow-xs"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100 rounded-lg transition shadow-xs flex-shrink-0"
                               title="Lihat Jurnal Akuntansi"
                             >
                               <BookOpen className="w-3 h-3" />
                               Jurnal
                             </button>
-                          </div>
 
-                          {/* Row 2: Workflow actions (status-based) */}
+                          {/* Workflow actions (status-based, sejajar ke kanan) */}
                           {pr.status === 'Menunggu Persetujuan' && hasPermission('approve_purchase') && (
-                            <div className="flex gap-1">
+                            <div className="flex items-center gap-1 flex-shrink-0">
                               <button
                                 onClick={() => handleUpdateStatus(pr, 'Disetujui')}
-                                className="px-2.5 py-1 text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md transition"
+                                className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition flex-shrink-0"
                               >✓ Setujui</button>
                               <button
                                 onClick={() => handleUpdateStatus(pr, 'Ditolak')}
-                                className="px-2.5 py-1 text-[10px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-md border border-rose-200 transition"
+                                className="px-2.5 py-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition flex-shrink-0"
                               >✕ Tolak</button>
                             </div>
                           )}
                           {pr.status === 'Menunggu Persetujuan' && !hasPermission('approve_purchase') && (
-                            <span className="text-[10px] text-slate-400 italic">Menunggu Review</span>
+                            <span className="text-[10px] text-slate-400 italic flex-shrink-0">Menunggu Review</span>
                           )}
                           {(pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') && hasPermission('pay_purchase') && (
                             <button
                               type="button"
                               onClick={() => setCreatePaymentPR(pr)}
-                              className="px-2.5 py-1 text-[10px] font-extrabold text-white bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-700 hover:to-emerald-700 rounded-md transition flex items-center gap-1"
+                              className="px-2.5 py-1.5 text-[11px] font-extrabold text-white bg-gradient-to-r from-indigo-600 to-emerald-600 hover:from-indigo-700 hover:to-emerald-700 rounded-lg transition inline-flex items-center gap-1 flex-shrink-0"
                             >
                               <CheckCircle className="w-3 h-3" />
                               <span>Buat Pembayaran</span>
                             </button>
                           )}
                           {(pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') && !hasPermission('pay_purchase') && (
-                            <span className="text-[10px] text-emerald-600 font-semibold">{pr.status}</span>
+                            <span className="text-[10px] text-emerald-600 font-semibold flex-shrink-0">{pr.status}</span>
                           )}
                           {pr.status === 'Ditolak' && (
                             <button
                               type="button"
                               onClick={() => handleDuplicate(pr)}
                               title="Pengajuan Ditolak terkunci. Klik untuk menduplikasi menjadi nomor pengajuan baru berstatus Menunggu Persetujuan."
-                              className="px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-md transition flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1.5 text-[11px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer flex-shrink-0"
                             >
                               <Copy className="w-3 h-3" />
                               <span>Duplikat → Pengajuan Baru</span>
@@ -1966,7 +1962,7 @@ export default function PurchaseModule({
                                   handleOpenCancelPayment(pr);
                                 }
                               }}
-                              className="px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-md transition flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1.5 text-[11px] font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition inline-flex items-center gap-1 cursor-pointer flex-shrink-0"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Batalkan Pembayaran</span>
