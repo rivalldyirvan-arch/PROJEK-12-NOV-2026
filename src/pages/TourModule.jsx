@@ -36,6 +36,7 @@ import { useAuth } from '../lib/authContext';
 import {
   computeTourClosingProfitability,
   closeTourProject,
+  ensureBookingWorkflow,
   getTravelRoleCapabilities
 } from '../lib/travelWorkflowService';
 
@@ -101,6 +102,8 @@ export default function TourModule({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState('dashboard'); // dashboard | itinerary | budget | bookings
   const [expandedBookingId, setExpandedBookingId] = useState(null);
+  const [bookingInitialStage, setBookingInitialStage] = useState('pricing');
+  const [closingGuideAlert, setClosingGuideAlert] = useState(null);
   const [isTourModalOpen, setIsTourModalOpen] = useState(false);
   const [editingTour, setEditingTour] = useState(null);
 
@@ -815,9 +818,43 @@ export default function TourModule({
                           <button
                             type="button"
                             onClick={async () => {
+                              // Cek apakah masih ada booking ber-invoice/DP yang pendapatannya belum diakui (PSAK 72)
+                              const activeTourBookings = (bookings || []).filter(
+                                bk => bk.tourCode === selectedTour.tourCode && bk.status !== 'Cancelled'
+                              );
+                              const unrecognizedBookings = activeTourBookings.filter(bk => {
+                                const nb = ensureBookingWorkflow(bk);
+                                const hasLiability = Boolean(
+                                  nb.salesInvoiceId || Number(nb.advancePaidAmount || 0) > 0 || Number(nb.totalPaidAmount || 0) > 0
+                                );
+                                const contractVal = Number(nb.pricing.finalTotal || 0);
+                                const recognized = Number(nb.recognizedRevenueAmount || 0);
+                                return hasLiability && contractVal > 0 && recognized < contractVal - 0.01;
+                              });
+
+                              if (unrecognizedBookings.length > 0) {
+                                const firstBk = unrecognizedBookings[0];
+                                const labels = unrecognizedBookings
+                                  .map(bk => `${bk.bookingNumber} (${bk.customerName})`)
+                                  .join(', ');
+                                setClosingGuideAlert({
+                                  count: unrecognizedBookings.length,
+                                  bookingLabels: labels
+                                });
+                                setBookingInitialStage('completion');
+                                setExpandedBookingId(firstBk.id);
+                                setActiveSubTab('bookings');
+                                showToast?.(
+                                  `Tour belum dapat di-Close: ${unrecognizedBookings.length} booking belum diakui pendapatannya. Anda diarahkan langsung ke Booking Peserta → 5. Completion & Revenue.`,
+                                  'info'
+                                );
+                                return;
+                              }
+
                               if (!window.confirm(`Tutup (Close) project tour ${selectedTour.tourCode}? Pastikan seluruh pendapatan sudah diakui dan biaya aktual sudah tercatat.`)) return;
                               try {
                                 await closeTourProject({ tour: selectedTour, bookings, currentUser });
+                                setClosingGuideAlert(null);
                                 showToast?.(`Tour ${selectedTour.tourCode} berhasil di-Close!`, 'success');
                                 if (onRefresh) await onRefresh();
                               } catch (err) {
@@ -1382,6 +1419,28 @@ export default function TourModule({
                   </button>
                 </form>
 
+                {/* Notifikasi Panduan Pengakuan Pendapatan saat diarahkan dari Close Tour Project */}
+                {closingGuideAlert && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-amber-900">
+                        ⚠️ Pengakuan Pendapatan Wajib Diselesaikan Sebelum Close Tour Project (PSAK 72)
+                      </div>
+                      <div className="text-[11px] leading-relaxed">
+                        Masih ada <strong>{closingGuideAlert.count} booking</strong> yang pendapatannya belum diakui: <strong>{closingGuideAlert.bookingLabels}</strong>. Silakan isi <strong>Tanggal Selesai</strong> pada tab <strong>5. Completion &amp; Revenue</strong> di bawah ini lalu klik <strong>Verifikasi &amp; Akui Pendapatan</strong>. Setelah selesai, Anda dapat kembali ke <strong>Dashboard Tour</strong> untuk klik <strong>Close Tour Project</strong>.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setClosingGuideAlert(null)}
+                      title="Tutup informasi"
+                      className="p-1 rounded-lg text-amber-700 hover:bg-amber-200/60 flex-shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 {/* Notifikasi Manager jika ada pengajuan diskon Pending Approval */}
                 {tourBookings.some(b => b.discountStatus === 'Pending Approval') && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-900 flex items-center justify-between gap-2">
@@ -1482,6 +1541,7 @@ export default function TourModule({
                                     coaList={coaList}
                                     allBookings={bookings}
                                     currentUser={currentUser}
+                                    initialStage={bookingInitialStage}
                                     onRefresh={onRefresh}
                                     onNavigateTab={onNavigateTab}
                                     showToast={showToast}

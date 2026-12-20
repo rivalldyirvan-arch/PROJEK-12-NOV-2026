@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Tag,
   CheckCircle2,
@@ -49,6 +49,7 @@ export default function TourBookingWorkflowPanel({
   coaList = [],
   allBookings = [],
   currentUser = null,
+  initialStage = 'pricing',
   onRefresh,
   onNavigateTab,
   showToast
@@ -64,7 +65,10 @@ export default function TourBookingWorkflowPanel({
     [salesInvoices, b.salesInvoiceId, b.id]
   );
 
-  const [activeStage, setActiveStage] = useState('pricing'); // 'pricing' | 'proforma' | 'sales' | 'payment' | 'completion'
+  const [activeStage, setActiveStage] = useState(initialStage || 'pricing'); // 'pricing' | 'proforma' | 'sales' | 'payment' | 'completion'
+  useEffect(() => {
+    if (initialStage) setActiveStage(initialStage);
+  }, [initialStage]);
   const [busy, setBusy] = useState(false);
 
   // Stage 1: Commercial Pricing State
@@ -140,12 +144,37 @@ export default function TourBookingWorkflowPanel({
     [coaList]
   );
 
+  // Sinkronisasi status & nominal pembayaran dari Sales Invoice (Penjualan & Piutang) + Booking
+  const paymentSync = useMemo(() => {
+    const totalTagihan = Number(linkedInvoice?.totalAmount ?? b.pricing.grandTotal ?? 0);
+    const invPaid = Number(linkedInvoice?.paidAmount ?? 0);
+    const invAdvance = Number(linkedInvoice?.advanceAllocated ?? 0);
+    const totalPaid = Math.max(Number(b.totalPaidAmount || 0), invPaid + invAdvance);
+    const isLunas =
+      linkedInvoice?.status === 'Lunas' ||
+      linkedInvoice?.status === 'Paid' ||
+      b.paymentStatus === 'Paid' ||
+      (totalTagihan > 0 && totalPaid >= totalTagihan - 0.01);
+    const remaining = isLunas ? 0 : Math.max(0, totalTagihan - totalPaid);
+    const statusLabel = isLunas
+      ? 'Lunas (Paid)'
+      : totalPaid > 0.01 || ['Dibayar Sebagian', 'Sebagian Dibayar', 'Partially Paid'].includes(linkedInvoice?.status)
+      ? 'Dibayar Sebagian'
+      : b.paymentStatus || 'Unpaid';
+    return { totalTagihan, totalPaid, remaining, isLunas, statusLabel };
+  }, [linkedInvoice, b.pricing.grandTotal, b.totalPaidAmount, b.paymentStatus]);
+
+  const contractDpp = Number(linkedInvoice?.dpp || b.pricing.finalTotal || 0);
+  const isRevenueDone =
+    ['Completed', 'Closed'].includes(b.completionStatus) &&
+    (contractDpp <= 0 || Number(b.recognizedRevenueAmount || 0) >= contractDpp - 0.01);
+
   const stageItems = [
     { id: 'pricing', label: '1. Pricing & Diskon', done: b.priceFinalized },
     { id: 'proforma', label: '2. Proforma', done: b.proforma?.status === 'Approved by Client' },
     { id: 'sales', label: '3. Sales & Invoice', done: Boolean(linkedInvoice) },
-    { id: 'payment', label: '4. Payment & AR', done: b.paymentStatus === 'Paid' },
-    { id: 'completion', label: '5. Completion & Revenue', done: ['Completed', 'Closed'].includes(b.completionStatus) }
+    { id: 'payment', label: '4. Payment & AR', done: paymentSync.isLunas },
+    { id: 'completion', label: '5. Completion & Revenue', done: isRevenueDone }
   ];
 
   return (
@@ -565,15 +594,39 @@ export default function TourBookingWorkflowPanel({
             </div>
             <div>
               <div className="text-[10px] text-slate-400">Total Pembayaran Terverifikasi</div>
-              <div className="font-mono font-bold text-emerald-700">{formatRupiah(b.totalPaidAmount)}</div>
+              <div className="font-mono font-bold text-emerald-700">{formatRupiah(paymentSync.totalPaid)}</div>
             </div>
             <div>
               <div className="text-[10px] text-slate-400">Status Pembayaran</div>
-              <div className="font-bold text-slate-800">{b.paymentStatus}</div>
+              <div className={`font-bold flex items-center gap-1 ${paymentSync.isLunas ? 'text-emerald-700' : 'text-slate-800'}`}>
+                {paymentSync.isLunas && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                <span>{paymentSync.statusLabel}</span>
+              </div>
             </div>
           </div>
 
-          {b.status !== 'Cancelled' && (
+          {paymentSync.isLunas && (
+            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <span>
+                  Tagihan {linkedInvoice?.invoiceNumber ? <strong className="font-mono">{linkedInvoice.invoiceNumber}</strong> : 'booking ini'} sudah <strong>LUNAS</strong> terverifikasi ({formatRupiah(paymentSync.totalPaid)}) — tersinkronisasi otomatis dengan modul Penjualan &amp; Piutang. Tidak perlu mencatat pembayaran ulang.
+                </span>
+              </div>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('sales')}
+                  className="px-2.5 py-1 text-[11px] font-bold text-emerald-800 bg-white border border-emerald-300 hover:bg-emerald-100 rounded-lg inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  Lihat di Penjualan &amp; Piutang
+                </button>
+              )}
+            </div>
+          )}
+
+          {!paymentSync.isLunas && b.status !== 'Cancelled' && (
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-end">
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Jenis</label>
