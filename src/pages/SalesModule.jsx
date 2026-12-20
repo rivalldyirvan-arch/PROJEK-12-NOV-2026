@@ -1142,8 +1142,9 @@ export default function SalesModule({
                                 type="number"
                                 min="1"
                                 value={it.qty}
+                                onWheel={(e) => e.target.blur()}
                                 onChange={(e) => handleUpdateInvoiceItem(idx, 'qty', Number(e.target.value) || 0)}
-                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center font-mono font-bold text-xs"
+                                className="w-full px-1.5 py-1.5 border border-slate-300 rounded-md text-center font-mono font-bold text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                               />
                             </td>
                             <td className="py-2 px-1.5">
@@ -1175,8 +1176,9 @@ export default function SalesModule({
                                 min="0"
                                 step="0.5"
                                 value={it.feePercent}
+                                onWheel={(e) => e.target.blur()}
                                 onChange={(e) => handleUpdateInvoiceItem(idx, 'feePercent', Number(e.target.value) || 0)}
-                                className={`w-full px-1.5 py-1.5 border rounded-md text-center font-mono font-semibold text-xs ${
+                                className={`w-full px-1.5 py-1.5 border rounded-md text-center font-mono font-semibold text-xs [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
                                   feeMissing ? 'border-rose-400 bg-rose-50 text-rose-700' : 'border-slate-300'
                                 }`}
                               />
