@@ -665,16 +665,23 @@ export default function TourBookingWorkflowPanel({
       )}
 
       {/* STAGE 5: TOUR COMPLETION & REVENUE RECOGNITION */}
-      {activeStage === 'completion' && (
+      {activeStage === 'completion' && (() => {
+        const contractValue = Number(linkedInvoice?.dpp || b.pricing.finalTotal || 0);
+        const alreadyRecognized = Number(b.recognizedRevenueAmount || 0);
+        const remainingToRecognize = Math.max(0, contractValue - alreadyRecognized);
+        const canStillRecognize = b.status !== 'Cancelled' && (
+          !['Completed', 'Closed'].includes(b.completionStatus) || remainingToRecognize > 0.01
+        );
+        return (
         <div className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-lg border border-slate-200">
             <div>
               <div className="font-bold text-slate-800 flex items-center gap-1.5">
                 <Award className="w-4 h-4 text-emerald-600" />
-                Penyelesaian Layanan Tour & Pengakuan Pendapatan (PSAK 72)
+                Penyelesaian Layanan Tour &amp; Pengakuan Pendapatan (PSAK 72)
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                Status Layanan: <strong>{b.completionStatus}</strong> • Pendapatan Diakui: <strong className="font-mono text-emerald-700">{formatRupiah(b.recognizedRevenueAmount)}</strong> dari <strong className="font-mono">{formatRupiah(linkedInvoice?.dpp || b.pricing.finalTotal)}</strong>
+                Status Layanan: <strong>{b.completionStatus}</strong> • Pendapatan Diakui: <strong className="font-mono text-emerald-700">{formatRupiah(alreadyRecognized)}</strong> dari <strong className="font-mono">{formatRupiah(contractValue)}</strong>
               </div>
             </div>
             {b.completionInfo?.revenueJournalNumber && (
@@ -684,7 +691,13 @@ export default function TourBookingWorkflowPanel({
             )}
           </div>
 
-          {!['Completed', 'Closed'].includes(b.completionStatus) && b.status !== 'Cancelled' && (
+          {b.completionStatus === 'Closed' && remainingToRecognize > 0.01 && (
+            <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-medium">
+              ⚠️ Status layanan sempat tertutup (<strong>Closed</strong>) sebelum pendapatan diakui (sisa belum diakui: <strong className="font-mono">{formatRupiah(remainingToRecognize)}</strong>). Anda tetap dapat mengisi tanggal selesai tour di bawah ini untuk memposting Jurnal Pengakuan Pendapatan (PSAK 72).
+            </div>
+          )}
+
+          {canStillRecognize && (
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 bg-white p-3 rounded-lg border border-slate-200 items-end">
               <div>
                 <label className="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tanggal Selesai</label>
@@ -735,12 +748,13 @@ export default function TourBookingWorkflowPanel({
                 className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg flex items-center justify-center gap-1 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Verifikasi & Akui Pendapatan
+                Verifikasi &amp; Akui Pendapatan
               </button>
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* Proforma / Sales Invoice Print & Preview Modal */}
       <ProformaInvoiceModal

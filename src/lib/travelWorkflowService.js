@@ -1226,6 +1226,22 @@ export async function closeTourProject({ tour, bookings = [], currentUser = null
     throw new Error('Anda tidak memiliki wewenang untuk melakukan Tour Closing.');
   }
 
+  const tourBookings = (bookings || []).filter(b => b.tourCode === tour.tourCode && b.status !== 'Cancelled');
+  // Validasi: cegah Close Tour Project jika masih ada booking ber-invoice/DP yang pendapatannya belum diakui
+  const unrecognizedBookings = tourBookings.filter(bk => {
+    const nb = ensureBookingWorkflow(bk);
+    const hasLiability = Boolean(nb.salesInvoiceId || Number(nb.advancePaidAmount || 0) > 0 || Number(nb.totalPaidAmount || 0) > 0);
+    const contractVal = Number(nb.pricing.finalTotal || 0);
+    const recognized = Number(nb.recognizedRevenueAmount || 0);
+    return hasLiability && contractVal > 0 && recognized < contractVal - 0.01;
+  });
+  if (unrecognizedBookings.length > 0) {
+    const listStr = unrecognizedBookings.map(bk => `${bk.bookingNumber} (${bk.customerName})`).join(', ');
+    throw new Error(
+      `Tidak dapat melakukan Close Tour Project karena masih ada ${unrecognizedBookings.length} booking yang pendapatannya belum diakui (PSAK 72): ${listStr}. Silakan selesaikan tab "Booking Peserta → 5. Completion & Revenue → Verifikasi & Akui Pendapatan" terlebih dahulu.`
+    );
+  }
+
   const nowIso = new Date().toISOString();
   const actor = currentUser?.fullName || 'Accounting';
   const updatedTour = await saveTour({
@@ -1235,7 +1251,6 @@ export async function closeTourProject({ tour, bookings = [], currentUser = null
     closedAt: nowIso
   });
 
-  const tourBookings = (bookings || []).filter(b => b.tourCode === tour.tourCode && b.status !== 'Cancelled');
   for (const bk of tourBookings) {
     await saveTourBooking({
       ...ensureBookingWorkflow(bk),
