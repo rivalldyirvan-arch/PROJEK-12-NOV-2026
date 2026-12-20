@@ -14,6 +14,7 @@ export default function ProductQuickAddModal({
   defaultUnit = 'Pcs',
   defaultProductType = 'Barang',
   defaultCoaCode = '6-1006',
+  defaultIsSold = false,
   showToast
 }) {
   const [isSaving, setIsSaving] = useState(false);
@@ -29,7 +30,7 @@ export default function ProductQuickAddModal({
     purchaseAccountCode: defaultCoaCode,
     purchaseTaxType: 11,
     defaultPphType: 'Non-PPh',
-    isSold: false,
+    isSold: defaultIsSold,
     sellingPrice: 0,
     salesAccountCode: '4-1001',
     salesTaxType: 11,
@@ -55,13 +56,13 @@ export default function ProductQuickAddModal({
       purchaseAccountCode: defaultCoaCode,
       purchaseTaxType: 11,
       defaultPphType: 'Non-PPh',
-      isSold: false,
+      isSold: defaultIsSold,
       sellingPrice: 0,
       salesAccountCode: '4-1001',
       salesTaxType: 11,
       isActive: true
     });
-  }, [isOpen, productList, defaultUnit, defaultProductType, defaultCoaCode]);
+  }, [isOpen, productList, defaultUnit, defaultProductType, defaultCoaCode, defaultIsSold]);
 
   useEffect(() => {
     if (!isOpen) return;

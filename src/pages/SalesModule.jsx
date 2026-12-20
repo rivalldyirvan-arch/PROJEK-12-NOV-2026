@@ -23,6 +23,7 @@ import {
 } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
 import SearchableSelect from '../components/SearchableSelect';
+import ProductQuickAddModal from '../components/ProductQuickAddModal';
 import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
 import CreatePaymentModal from '../components/CreatePaymentModal';
 import PaymentDetailModal from '../components/PaymentDetailModal';
@@ -79,6 +80,8 @@ export default function SalesModule({
   const [selectedInvoiceIdsForBS, setSelectedInvoiceIdsForBS] = useState([]);
   const [pendingBSInvoiceIds, setPendingBSInvoiceIds] = useState([]);
   const [quickViewBS, setQuickViewBS] = useState(null);
+  const [quickAddProductRowIdx, setQuickAddProductRowIdx] = useState(null);
+  const [localAddedProducts, setLocalAddedProducts] = useState([]);
 
   const loadBillingSummaries = useCallback(async () => {
     const list = await fetchBillingSummaries();
@@ -192,11 +195,18 @@ export default function SalesModule({
     [coaList]
   );
 
+  const mergedProductList = useMemo(() => {
+    const byId = new Map();
+    (productList || []).forEach(p => byId.set(p.id, p));
+    (localAddedProducts || []).forEach(p => byId.set(p.id, p));
+    return Array.from(byId.values());
+  }, [productList, localAddedProducts]);
+
   const sellableProducts = useMemo(() => {
-    const active = (productList || []).filter(p => p.isActive !== false);
+    const active = mergedProductList.filter(p => p.isActive !== false);
     // Prioritaskan produk yang dicentang "Saya jual produk ini" (isSold), namun tetap tampilkan semua produk aktif agar tidak memblokir
     return [...active].sort((a, b) => Number(Boolean(b.isSold)) - Number(Boolean(a.isSold)));
-  }, [productList]);
+  }, [mergedProductList]);
 
   const formatThousandId = (val) => (Number(val) || 0).toLocaleString('id-ID');
   const parseDigitsOnly = (raw) => {
@@ -336,8 +346,7 @@ export default function SalesModule({
     });
   };
 
-  const handleSelectItemProduct = (idx, prodId) => {
-    const prod = productList.find(p => p.id === prodId);
+  const applyProductToItemRow = (idx, prod) => {
     if (!prod) return;
     setInvForm(prev => {
       const nextItems = (prev.items || []).map((it, i) => {
@@ -365,6 +374,11 @@ export default function SalesModule({
       });
       return recomputeSalesFormFromItems(prev, nextItems);
     });
+  };
+
+  const handleSelectItemProduct = (idx, prodId) => {
+    const prod = mergedProductList.find(p => p.id === prodId);
+    applyProductToItemRow(idx, prod);
   };
 
   const handleUpdateInvoiceItem = (idx, field, val) => {
@@ -1097,6 +1111,11 @@ export default function SalesModule({
                                 placeholder="Pilih Produk..."
                                 searchPlaceholder="Cari Visa, Tiket, Hotel..."
                                 size="sm"
+                                actionOption={{
+                                  label: '➕ Tambah Produk / Jasa Baru',
+                                  onSelect: () => setQuickAddProductRowIdx(idx)
+                                }}
+                                actionPosition="bottom"
                                 renderSelected={(opt) => opt ? (
                                   <div className="flex items-center gap-1 truncate">
                                     {opt.code && (
@@ -1434,6 +1453,28 @@ export default function SalesModule({
           </form>
         </div>
       )}
+
+      {/* Modal Quick Add Produk / Jasa Baru (Sama seperti Pembelian & Budget Tour) */}
+      <ProductQuickAddModal
+        isOpen={quickAddProductRowIdx !== null}
+        onClose={() => setQuickAddProductRowIdx(null)}
+        productList={mergedProductList}
+        coaList={coaList}
+        defaultUnit="Pax"
+        defaultProductType="Jasa"
+        defaultIsSold={true}
+        showToast={showToast}
+        onSaved={async (savedProduct) => {
+          if (!savedProduct) return;
+          const targetIdx = quickAddProductRowIdx;
+          setLocalAddedProducts(prev => [savedProduct, ...prev.filter(p => p.id !== savedProduct.id)]);
+          if (targetIdx !== null && targetIdx !== undefined) {
+            applyProductToItemRow(targetIdx, savedProduct);
+          }
+          showToast?.(`Produk "${savedProduct.code} - ${savedProduct.name}" berhasil ditambahkan ke Master Produk & langsung dipilih.`, 'success');
+          await onRefresh?.();
+        }}
+      />
     </div>
   );
 }
