@@ -1420,9 +1420,9 @@ export default function SalesModule({
         showToast={showToast}
       />
 
-      {/* Modal Konfirmasi Void Invoice */}
+      {/* Modal Konfirmasi Void Invoice (z-index di atas Preview Sales Invoice z-[80]) */}
       {voidModalInvoice && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
           <form onSubmit={handleConfirmVoidInvoice} className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
             <div className="bg-rose-700 px-6 py-4 text-white flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2"><Ban className="w-4 h-4" /> Void Faktur ({voidModalInvoice.invoiceNumber})</h3>
