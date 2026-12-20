@@ -1009,8 +1009,15 @@ export async function verifyCompletionAndRecognizeRevenue({
     throw new Error('Booking yang dibatalkan tidak dapat diakui pendapatannya.');
   }
 
-  // Total kewajiban kontrak yang dapat diakui (dari DPP invoice atau kontrak final, BUKAN termasuk PPN)
-  const contractValue = Number(invoice?.deferredRevenueAmount ?? invoice?.dpp ?? b.pricing?.finalTotal ?? 0);
+  // Total kewajiban kontrak yang dapat diakui (dari deferredRevenueAmount / DPP invoice / harga final kontrak, BUKAN termasuk PPN)
+  // Gunakan fallback nilai > 0 karena kolom deferred_revenue_amount di DB bisa bernilai 0 (default)
+  const contractValue =
+    Number(invoice?.deferredRevenueAmount || 0) ||
+    Number(invoice?.dpp || 0) ||
+    Number(invoice?.subtotal || 0) ||
+    Number(b.pricing?.finalTotal || 0) ||
+    Number(b.totalAmount || 0) ||
+    Number(invoice?.totalAmount || 0);
   if (contractValue <= 0) {
     throw new Error('Nilai kontrak / Kewajiban Kontrak belum tersedia untuk pengakuan pendapatan.');
   }
