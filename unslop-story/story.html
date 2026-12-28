@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <title>Unslop Story — Finance &amp; Tax Core ERP</title>
+  <meta name="unslop-steps" content="Spacing, Color and icons, Type and copy, Details" />
+  <meta name="unslop-frame" content="0 0 1160" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1440px;
+      min-height: 900px;
+      background: #f1f5f9;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #0f172a;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      width: 1440px;
+      min-height: 900px;
+      background: #f8fafc;
+    }
+
+    /* ── SIDEBAR (Step 0: Original) ─────────────────────────────────── */
+    .sidebar {
+      width: 272px;
+      flex-shrink: 0;
+      background: #0f172a;
+      color: #cbd5e1;
+      border-right: 1px solid #1e293b;
+      display: flex;
+      flex-direction: column;
+    }
+    .sb-head {
+      height: 64px;
+      padding: 0 16px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #cbd5e1;
+    }
+    .sb-nav {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex: 1;
+    }
+    .sb-group-label {
+      font-size: 10px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #94a3b8;
+      padding: 4px 10px;
+      margin-bottom: 4px;
+    }
+    .sb-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #94a3b8;
+      margin-bottom: 4px;
+      position: relative;
+    }
+    .sb-item.active {
+      background: #059669;
+      color: #ffffff;
+      box-shadow: 0 10px 20px rgba(5, 150, 105, 0.25);
+    }
+    .sb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .sb-ico {
+      width: 16px; height: 16px; flex-shrink: 0;
+      border-radius: 4px;
+      border: 1.5px solid currentColor;
+      opacity: 0.85;
+    }
+    .sb-sub {
+      font-size: 10px;
+      color: #64748b;
+      font-weight: 400;
+      margin-top: 2px;
+    }
+    .sb-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 12px;
+      line-height: 1.2;
+      flex-shrink: 0;
+    }
+    .badge-emerald { background: #d1fae5; color: #065f46; }
+    .badge-purple  { background: #f3e8ff; color: #6b21a8; }
+    .badge-amber   { background: #fef3c7; color: #92400e; }
+    .badge-indigo  { background: #e0e7ff; color: #3730a3; }
+
+    .sb-footer {
+      margin: 12px;
+      padding: 14px;
+      background: rgba(30, 41, 59, 0.6);
+      border: 1px solid rgba(51, 65, 85, 0.6);
+      border-radius: 12px;
+    }
+    .sb-footer-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+      margin-bottom: 6px;
+    }
+    .live-dot {
+      width: 8px; height: 8px; border-radius: 4px;
+      background: #10b981;
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.25);
+    }
+    .sb-footer p {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+    .sb-btn {
+      width: 100%;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #e2e8f0;
+      background: #334155;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    /* ── MAIN AREA ──────────────────────────────────────────────────── */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* ── NAVBAR (Step 0: Original) ──────────────────────────────────── */
+    .navbar {
+      height: 64px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .nav-left { display: flex; align-items: center; gap: 12px; }
+    .logo-tile {
+      width: 40px; height: 40px;
+      border-radius: 12px;
+      background: #0f172a;
+      position: relative;
+      overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      color: #ffffff; font-weight: 800; font-size: 14px;
+      box-shadow: 0 6px 14px rgba(16, 185, 129, 0.25);
+    }
+    .logo-tile-grad {
+      position: absolute; inset: 0;
+      background: linear-gradient(45deg, #059669, #14b8a6);
+      opacity: 1;
+    }
+    .logo-glyph { position: relative; z-index: 1; }
+    .brand-row { display: flex; align-items: center; gap: 8px; }
+    .brand-name {
+      font-size: 16px;
+      font-weight: 800;
+      color: #1e293b;
+      letter-spacing: -0.01em;
+    }
+    .ver-pill {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: #d1fae5;
+      color: #065f46;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .page-pill {
+      font-size: 12px;
+      font-weight: 700;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      padding: 2px 8px;
+      border-radius: 8px;
+    }
+    .nav-right { display: flex; align-items: center; gap: 12px; }
+    .conn-pill {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 12px;
+      border-radius: 16px;
+      background: #ecfdf5;
+      border: 1px solid #6ee7b7;
+      color: #047857;
+      font-size: 12px; font-weight: 500;
+    }
+    .user-chip {
+      display: flex; align-items: center; gap: 8px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 4px 12px 4px 6px;
+      border-radius: 12px;
+    }
+    .avatar {
+      width: 28px; height: 28px; border-radius: 14px;
+      background: #1e293b; color: #ffffff;
+      font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .user-name { font-size: 12px; font-weight: 700; color: #1e293b; }
+    .user-role {
+      font-size: 9px; font-weight: 700;
+      background: #f3e8ff; color: #6b21a8;
+      border: 1px solid #e9d5ff;
+      padding: 1px 6px; border-radius: 4px;
+      display: inline-block; margin-top: 2px;
+    }
+
+    /* ── CONTENT ────────────────────────────────────────────────────── */
+    .content {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Header Banner (Step 0: Dark gradient + glow + pill badge) */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      background: #ffffff;
+      border-radius: 16px;
+      border: 1px solid #064e3b;
+      padding: 24px;
+      box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .hero-bg-layer {
+      position: absolute; inset: 0;
+      background: linear-gradient(90deg, #0f172a 0%, #022c22 50%, #0f172a 100%);
+      opacity: 1;
+      pointer-events: none;
+    }
+    .hero-glow {
+      position: absolute; right: -40px; top: -40px;
+      width: 320px; height: 220px;
+      background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, rgba(16, 185, 129, 0) 70%);
+      opacity: 1;
+      pointer-events: none;
+    }
+    .hero-content { position: relative; z-index: 1; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px;
+      border-radius: 12px;
+      background: rgba(16, 185, 129, 0.2);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+      font-size: 11px; font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .hero-title {
+      font-size: 24px;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: -0.02em;
+    }
+    .hero-desc {
+      font-size: 13px;
+      color: #cbd5e1;
+      margin-top: 4px;
+      max-width: 560px;
+    }
+    .hero-actions {
+      position: relative; z-index: 1;
+      display: flex; gap: 10px; flex-shrink: 0;
+    }
+    .btn-primary {
+      padding: 10px 16px;
+      background: #059669;
+      color: #ffffff;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1px solid #059669;
+      box-shadow: 0 6px 12px rgba(6, 78, 59, 0.35);
+    }
+    .btn-secondary {
+      padding: 10px 16px;
+      background: rgba(30, 41, 59, 0.85);
+      color: #6ee7b7;
+      border: 1px solid rgba(4, 120, 87, 0.55);
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* ── KPI ROW ────────────────────────────────────────────────────── */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+    }
+    .kpi-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .kpi-top {
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .kpi-ico {
+      width: 34px; height: 34px;
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 700;
+    }
+    .ico-green  { background: #ecfdf5; color: #059669; }
+    .ico-amber  { background: #fffbeb; color: #d97706; }
+    .ico-purple { background: #faf5ff; color: #9333ea; }
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 10px;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+
+    /* ── YTD PANEL ──────────────────────────────────────────────────── */
+    .ytd-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .ytd-head {
+      padding: 18px 20px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .ytd-title { font-size: 14px; font-weight: 700; color: #1e293b; }
+    .ytd-meta { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .ytd-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      padding: 16px 20px;
+    }
+    .ytd-box {
+      border-radius: 12px;
+      padding: 14px;
+      border: 1px solid #e2e8f0;
+    }
+    .ytd-blue  { background: #eff6ff; border-color: #dbeafe; }
+    .ytd-green { background: #ecfdf5; border-color: #d1fae5; }
+    .ytd-slate { background: #f8fafc; border-color: #e2e8f0; }
+    .ytd-lbl {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      color: #475569; letter-spacing: 0.04em;
+    }
+    .ytd-num {
+      font-size: 18px; font-weight: 800; color: #0f172a; margin-top: 6px;
+    }
+    .ytd-note { font-size: 11px; color: #64748b; margin-top: 4px; }
+
+    /* ── BOTTOM GRID ────────────────────────────────────────────────── */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+    }
+    .panel {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .panel-title { font-size: 14px; font-weight: 700; color: #1e293b; }
+    .panel-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .panel-head {
+      padding-bottom: 12px;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .tax-row {
+      padding: 10px 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      margin-top: 10px;
+    }
+    .tax-row-top {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; font-weight: 700; color: #1e293b;
+    }
+    .tax-left { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 5px; }
+    .dot-blue    { background: #3b82f6; }
+    .dot-amber   { background: #f59e0b; }
+    .dot-emerald { background: #10b981; }
+    .dot-indigo  { background: #6366f1; }
+    .dot-rose    { background: #f43f5e; }
+    .bar-track {
+      height: 0px;
+      background: #f1f5f9;
+      border-radius: 4px;
+      margin-top: 0px;
+      overflow: hidden;
+      opacity: 0;
+    }
+    .bar-fill { height: 100%; border-radius: 4px; background: #94a3b8; }
+    .bar-fill.top { background: #059669; }
+
+    .pr-row {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      padding: 14px 4px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .pr-no { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; color: #0f172a; }
+    .pr-status {
+      font-size: 10px; font-weight: 700;
+      padding: 2px 8px; border-radius: 10px;
+      background: #fef3c7; color: #92400e; border: 1px solid #fde68a;
+      margin-left: 6px;
+    }
+    .pr-status.ok { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+    .pr-title { font-size: 12px; font-weight: 600; color: #1e293b; margin-top: 4px; }
+    .pr-vendor { font-size: 11px; color: #64748b; margin-top: 2px; }
+    .pr-amt { font-size: 14px; font-weight: 800; color: #0f172a; text-align: right; }
+    .pr-dpp { font-size: 11px; color: #64748b; margin-top: 2px; text-align: right; }
+
+    .credit {
+      position: fixed;
+      right: 14px;
+      bottom: 10px;
+      font-size: 10px;
+      color: #64748b;
+      opacity: 0.75;
+    }
+
+    /* ── STEP 1: SPACING (4px grid & aligned rhythm) ────────────────── */
+    .s1 .sidebar { width: 264px; }
+    .s1 .sb-nav { padding: 16px 12px; gap: 20px; }
+    .s1 .sb-item { height: 36px; padding: 0 10px; margin-bottom: 2px; }
+    .s1 .content { padding: 24px; gap: 24px; }
+    .s1 .kpi-grid { gap: 16px; }
+    .s1 .kpi-card { padding: 20px; }
+    .s1 .ytd-grid { gap: 0px; padding: 0px; }
+    .s1 .ytd-box { padding: 20px; border-radius: 0px; }
+    .s1 .bottom-grid { gap: 24px; }
+    .s1 .hero { padding: 24px; }
+    .s1 .hero-actions { gap: 8px; }
+    .s1 .btn-primary, .s1 .btn-secondary { padding: 8px 14px; }
+
+    /* ── STEP 2: COLOR & ICONS (Quiet chrome + 1 accent) ────────────── */
+    .s2 .hero-bg-layer, .s2 .hero-glow { opacity: 0; }
+    .s2 .hero {
+      border-color: #e2e8f0;
+      box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    }
+    .s2 .hero-title { color: #0f172a; }
+    .s2 .hero-desc { color: #64748b; }
+    .s2 .btn-primary {
+      background: #047857;
+      border-color: #047857;
+      box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+    }
+    .s2 .btn-secondary {
+      background: #ffffff;
+      color: #334155;
+      border-color: #cbd5e1;
+    }
+    .s2 .logo-tile-grad { opacity: 0; }
+    .s2 .logo-tile { box-shadow: 0 0 0 rgba(0, 0, 0, 0); }
+    .s2 .conn-pill {
+      background: #ffffff;
+      border-color: #e2e8f0;
+      color: #334155;
+    }
+    .s2 .live-dot { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    .s2 .sb-item.active { box-shadow: 0 0 0 rgba(0, 0, 0, 0); }
+    .s2 .sb-badge { background: #1e293b; color: #94a3b8; }
+    .s2 .sb-badge.badge-amber { background: rgba(245, 158, 11, 0.2); color: #fcd34d; }
+    .s2 .kpi-ico {
+      background: #ffffff;
+      color: #94a3b8;
+      width: 20px; height: 20px;
+    }
+    .s2 .ytd-blue, .s2 .ytd-green, .s2 .ytd-slate {
+      background: #ffffff;
+      border-color: #f1f5f9;
+    }
+    .s2 .dot-blue, .s2 .dot-amber, .s2 .dot-emerald, .s2 .dot-indigo, .s2 .dot-rose {
+      background: #cbd5e1;
+      width: 0px;
+    }
+    .s2 .tax-row { background: #ffffff; border-color: #ffffff; padding: 8px 0; }
+    .s2 .user-role {
+      background: transparent;
+      border-color: transparent;
+      color: #64748b;
+      padding: 0;
+    }
+
+    /* ── STEP 3: TYPE & COPY (Sentence case, weights 500–600, tabular) ─ */
+    .s3 .sb-head { text-transform: none; letter-spacing: 0; font-weight: 600; }
+    .s3 .sb-group-label { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11px; }
+    .s3 .brand-name { font-size: 14px; font-weight: 600; }
+    .s3 .hero-title { font-size: 20px; font-weight: 600; }
+    .s3 .kpi-label { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12px; }
+    .s3 .kpi-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .s3 .ytd-lbl { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 12px; }
+    .s3 .ytd-num { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .s3 .pr-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .s3 .tax-row-top { font-weight: 500; font-variant-numeric: tabular-nums; }
+    .s3 .btn-primary, .s3 .btn-secondary { font-weight: 500; }
+
+    /* ── STEP 4: DETAILS (Radii, hairlines, proportional tax bars) ──── */
+    .s4 .hero { border-radius: 12px; }
+    .s4 .kpi-card { border-radius: 12px; box-shadow: none; }
+    .s4 .ytd-card { border-radius: 12px; }
+    .s4 .panel { border-radius: 12px; }
+    .s4 .btn-primary, .s4 .btn-secondary { border-radius: 8px; }
+    .s4 .sb-item { border-radius: 8px; }
+    .s4 .conn-pill { border-radius: 8px; }
+    .s4 .bar-track { height: 6px; margin-top: 6px; opacity: 1; }
+    .s4 .pr-status { border-radius: 6px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+      <div class="sb-head">
+        <span class="sb-ico"></span>
+        <span class="swap" data-at="3"><span class="from">Menu Navigasi ERP</span><span class="to">Navigasi ERP</span></span>
+      </div>
+      <nav class="sb-nav">
+        <div data-gap="sidebar">
+          <div class="sb-group-label">Utama</div>
+          <div class="sb-item active" data-radius>
+            <div class="sb-left"><span class="sb-ico"></span><span>Dashboard Keuangan</span></div>
+          </div>
+        </div>
+
+        <div data-gap="sidebar">
+          <div class="sb-group-label">Travel ERP</div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><div><div>Master Tour &amp; Budget</div><div class="sb-sub" data-out="3">Tour Code · Itinerary · Costing</div></div></div>
+            <span class="sb-badge badge-emerald">4</span>
+          </div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><div><div>Profitabilitas Tour</div><div class="sb-sub" data-out="3">Budget vs Actual</div></div></div>
+          </div>
+        </div>
+
+        <div data-gap="sidebar">
+          <div class="sb-group-label">Transaksi &amp; Akuntansi</div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><div><div>Penjualan &amp; Piutang</div><div class="sb-sub" data-out="3">Faktur, PPN &amp; Pelanggan</div></div></div>
+          </div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><span>Pengajuan &amp; Pembelian</span></div>
+            <span class="sb-badge badge-amber">3</span>
+          </div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><span>Karyawan, BPJS &amp; Gaji</span></div>
+          </div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><span>Jurnal Umum &amp; Periode</span></div>
+            <span class="sb-badge badge-indigo">28</span>
+          </div>
+        </div>
+
+        <div data-gap="sidebar">
+          <div class="sb-group-label">Perpajakan &amp; Arsip</div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><span>Rekap Pajak PPh &amp; PPN</span></div>
+            <span class="sb-badge badge-emerald">12</span>
+          </div>
+          <div class="sb-item">
+            <div class="sb-left"><span class="sb-ico"></span><span>Kalkulator Pajak DJP</span></div>
+            <span class="sb-badge badge-purple" data-out="2">Simulasi</span>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sb-footer">
+        <div class="sb-footer-top">
+          <span>Database</span>
+          <span class="live-dot" data-slop="Pulsing dot"></span>
+        </div>
+        <p>Sinkronisasi otomatis dengan Supabase.</p>
+        <div class="sb-btn">Konfigurasi &amp; Skrip SQL</div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main">
+      <!-- NAVBAR -->
+      <header class="navbar">
+        <div class="nav-left">
+          <div class="logo-tile" data-slop="Gradient tile">
+            <div class="logo-tile-grad"></div>
+            <span class="logo-glyph">FT</span>
+          </div>
+          <div class="brand-row">
+            <span class="brand-name"><span class="swap" data-at="3"><span class="from">FINANCE &amp; TAX CORE</span><span class="to">Finance &amp; Tax Core</span></span></span>
+            <span class="ver-pill" data-out="2">v2.6 ID</span>
+            <span class="page-pill">Dashboard Keuangan</span>
+          </div>
+        </div>
+        <div class="nav-right">
+          <div class="conn-pill">
+            <span class="live-dot"></span>
+            <span class="swap" data-at="3"><span class="from">Supabase Connected</span><span class="to">Supabase terhubung</span></span>
+          </div>
+          <div class="user-chip">
+            <div class="avatar">IR</div>
+            <div>
+              <div class="user-name">Irvan Kholik</div>
+              <span class="user-role">Admin</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- CONTENT -->
+      <div class="content">
+        <!-- Hero Banner -->
+        <section class="hero" data-gap="main" data-radius data-slop="Dark gradient &amp; glow">
+          <div class="hero-bg-layer"></div>
+          <div class="hero-glow"></div>
+          <div class="hero-content">
+            <div class="eyebrow" data-out="2">Sistem Keuangan &amp; Perpajakan Terintegrasi</div>
+            <h1 class="hero-title"><span class="swap" data-at="3"><span class="from">Ringkasan Eksekutif Keuangan</span><span class="to">Ringkasan Keuangan</span></span></h1>
+            <p class="hero-desc">Saldo kas &amp; bank, kewajiban pajak PPh, dan status pengajuan pembelian periode berjalan.</p>
+          </div>
+          <div class="hero-actions">
+            <div class="btn-secondary" data-radius>Rekap SPT Masa PPh</div>
+            <div class="btn-primary" data-radius>Buat Pengajuan Baru</div>
+          </div>
+        </section>
+
+        <!-- KPI Row -->
+        <section class="kpi-grid" data-gap="main">
+          <div class="kpi-card" data-radius>
+            <div class="kpi-top">
+              <span class="kpi-label">Kas &amp; bank tersedia</span>
+              <span class="kpi-ico ico-green">Rp</span>
+            </div>
+            <div class="kpi-val">Rp 485.200.000</div>
+            <div class="kpi-sub">BCA &amp; Mandiri · Likuiditas lancar</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Belum terbayar</span>
+              <span class="kpi-ico ico-amber">PR</span>
+            </div>
+            <div class="kpi-val">Rp 42.750.000</div>
+            <div class="kpi-sub">3 menunggu · 2 siap bayar</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Pajak PPh (withholding)</span>
+              <span class="kpi-ico ico-purple">Tx</span>
+            </div>
+            <div class="kpi-val">Rp 14.320.000</div>
+            <div class="kpi-sub">Rp 9.500.000 telah disetor</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Kewajiban setor pajak</span>
+              <span class="kpi-ico ico-amber">!</span>
+            </div>
+            <div class="kpi-val">Rp 4.820.000</div>
+            <div class="kpi-sub">Jatuh tempo tgl 15 bulan ini</div>
+          </div>
+        </section>
+
+        <!-- YTD Card -->
+        <section class="ytd-card" data-gap="main">
+          <div class="ytd-head">
+            <div>
+              <div class="ytd-title">Kinerja Akuntansi Tahun Berjalan (YTD)</div>
+              <div class="ytd-meta">28 jurnal efektif · 2 draft · 3 menunggu persetujuan</div>
+            </div>
+          </div>
+          <div class="ytd-grid">
+            <div class="ytd-box ytd-blue">
+              <div class="ytd-lbl">Pendapatan (YTD)</div>
+              <div class="ytd-num">Rp 1.240.000.000</div>
+              <div class="ytd-note">Gross margin 34.2%</div>
+            </div>
+            <div class="ytd-box ytd-green">
+              <div class="ytd-lbl">Laba bersih (YTD)</div>
+              <div class="ytd-num">Rp 218.600.000</div>
+              <div class="ytd-note">Net margin 17.6%</div>
+            </div>
+            <div class="ytd-box ytd-slate">
+              <div class="ytd-lbl">Total aset (Neraca)</div>
+              <div class="ytd-num">Rp 892.400.000</div>
+              <div class="ytd-note">Ekuitas Rp 645.000.000</div>
+            </div>
+            <div class="ytd-box ytd-green">
+              <div class="ytd-lbl">Status keseimbangan</div>
+              <div class="ytd-num" style="font-size:15px;">Seimbang (D = K)</div>
+              <div class="ytd-note">Neraca saldo Rp 1.480.000.000</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Bottom Grid -->
+        <section class="bottom-grid" data-gap="main">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Pengajuan Pembelian Terbaru</div>
+                <div class="panel-sub">Pengadaan barang &amp; jasa beserta status PPh</div>
+              </div>
+            </div>
+            <div class="pr-row">
+              <div>
+                <div><span class="pr-no">PR-202612-008</span><span class="pr-status">Menunggu Persetujuan</span></div>
+                <div class="pr-title">Akomodasi Hotel Group Tour Kunming 4N</div>
+                <div class="pr-vendor">Holiday Inn Partner · PPh 23 (2%)</div>
+              </div>
+              <div>
+                <div class="pr-amt">Rp 18.620.000</div>
+                <div class="pr-dpp">DPP Rp 19.000.000</div>
+              </div>
+            </div>
+            <div class="pr-row">
+              <div>
+                <div><span class="pr-no">PR-202612-007</span><span class="pr-status ok">Lunas</span></div>
+                <div class="pr-title">Sewa Bus Pariwisata Executive 3 Hari</div>
+                <div class="pr-vendor">PO ABC Transport · PPh 23 (2%)</div>
+              </div>
+              <div>
+                <div class="pr-amt">Rp 11.760.000</div>
+                <div class="pr-dpp">DPP Rp 12.000.000</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" data-slop="Rainbow dots">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Komposisi Pajak PPh</div>
+                <div class="panel-sub">Withholding masa berjalan</div>
+              </div>
+            </div>
+            <div class="tax-row">
+              <div class="tax-row-top"><span class="tax-left"><span class="dot dot-blue"></span>PPh Pasal 21</span><span>Rp 6.800.000</span></div>
+              <div class="bar-track"><div class="bar-fill top" style="width:100%;"></div></div>
+            </div>
+            <div class="tax-row">
+              <div class="tax-row-top"><span class="tax-left"><span class="dot dot-emerald"></span>PPh Pasal 23</span><span>Rp 4.120.000</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:61%;"></div></div>
+            </div>
+            <div class="tax-row">
+              <div class="tax-row-top"><span class="tax-left"><span class="dot dot-amber"></span>PPh Pasal 22</span><span>Rp 1.950.000</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:29%;"></div></div>
+            </div>
+            <div class="tax-row">
+              <div class="tax-row-top"><span class="tax-left"><span class="dot dot-indigo"></span>PPh Final 4(2)</span><span>Rp 1.450.000</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:21%;"></div></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="credit">unslop by @heydamir</div>
+</body>
+</html>
+
