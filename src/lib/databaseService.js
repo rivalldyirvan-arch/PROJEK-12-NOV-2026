@@ -207,7 +207,7 @@ export async function testSupabaseConnection() {
   }
 
   try {
-    const { count, error } = await supabase.from('coa').select('*', { count: 'exact', head: true });
+    const { error } = await supabase.from('coa').select('code').limit(1);
     if (error) {
       return { connected: false, message: `Error Supabase: ${error.message}` };
     }
