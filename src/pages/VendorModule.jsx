@@ -165,32 +165,28 @@ export default function VendorModule({ vendorList = [], purchaseRequests = [], t
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-              <Users2 className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">2. Modul Master Supplier & Rekanan (Vendor)</h2>
-              <p className="text-xs text-slate-500">Database rekanan bisnis, informasi perpajakan (NPWP/NIK) dan rekening bank pembayaran</p>
-            </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-3">
+          <Users2 className="w-5 h-5 text-slate-400 shrink-0" />
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Daftar Supplier, Vendor &amp; Customer</h2>
+            <p className="text-xs text-slate-500 mt-0.5">Rekanan bisnis, NPWP/NIK, dan rekening bank pembayaran</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             onClick={handleExportCSV}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+            className="h-9 px-3 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4 text-slate-500" />
             Ekspor CSV
           </button>
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
+            className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             Tambah Vendor Baru
@@ -199,15 +195,15 @@ export default function VendorModule({ vendorList = [], purchaseRequests = [], t
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
           {['Semua', 'Badan', 'Orang Pribadi'].map((type) => (
             <button
               key={type}
               onClick={() => setSelectedType(type)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors ${
                 selectedType === type
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-emerald-700 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -216,7 +212,7 @@ export default function VendorModule({ vendorList = [], purchaseRequests = [], t
           ))}
         </div>
 
-        <div className="relative min-w-[280px]">
+        <div className="relative min-w-[260px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"

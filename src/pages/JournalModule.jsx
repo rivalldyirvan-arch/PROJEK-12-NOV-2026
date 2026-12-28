@@ -396,23 +396,21 @@ export default function JournalModule({
   }, [accountingPeriods, journalEntries]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
-            <BookOpen className="w-5 h-5" />
-          </div>
+          <BookOpen className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Jurnal Umum &amp; Manajemen Periode Akuntansi</h2>
-            <p className="text-xs text-slate-500">
-              Sistem pembukuan berpasangan (Double Entry Accounting) tervalidasi dengan kontrol periode &amp; audit trail
+            <h2 className="text-lg font-semibold text-slate-900">Jurnal Umum &amp; Periode Akuntansi</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Pembukuan berpasangan (double entry), kontrol periode &amp; audit trail
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-slate-100 p-1 rounded-xl">
+          <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg gap-0.5">
             {[
               { id: 'journals', label: 'Daftar Jurnal', icon: BookOpen },
               { id: 'periods', label: 'Periode Akuntansi', icon: Calendar },
@@ -424,8 +422,8 @@ export default function JournalModule({
                 <button
                   key={tab.id}
                   onClick={() => setActiveSubTab(tab.id)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 ${
-                    activeSubTab === tab.id ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  className={`h-8 px-3 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5 ${
+                    activeSubTab === tab.id ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -437,7 +435,7 @@ export default function JournalModule({
 
           <button
             onClick={handleOpenCreate}
-            className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
+            className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             Buat Jurnal Baru
@@ -450,28 +448,28 @@ export default function JournalModule({
         <>
           {/* Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Jurnal Posted</span>
-              <div className="text-xl font-extrabold text-slate-800 mt-1">{stats.postedCount} Entri</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">{stats.draftCount} Draft belum diposting</p>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">Jurnal posted</span>
+              <div className="text-xl font-semibold text-slate-900 mt-2 tabular-nums">{stats.postedCount} Entri</div>
+              <p className="text-xs text-slate-500 mt-1 tabular-nums">{stats.draftCount} draft belum diposting</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Total Debit (Posted)</span>
-              <div className="text-xl font-extrabold text-blue-700 mt-1 font-mono">{formatRupiah(stats.totalDebit)}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">Akumulasi seluruh jurnal aktif</p>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">Total debit (posted)</span>
+              <div className="text-xl font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(stats.totalDebit)}</div>
+              <p className="text-xs text-slate-500 mt-1">Akumulasi jurnal aktif</p>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-bold uppercase tracking-wider">Total Kredit (Posted)</span>
-              <div className="text-xl font-extrabold text-emerald-700 mt-1 font-mono">{formatRupiah(stats.totalCredit)}</div>
-              <p className="text-[11px] text-slate-400 mt-0.5">Wajib sama dengan Total Debit</p>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">Total kredit (posted)</span>
+              <div className="text-xl font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(stats.totalCredit)}</div>
+              <p className="text-xs text-slate-500 mt-1">Wajib sama dengan total debit</p>
             </div>
-            <div className={`p-4 rounded-xl border ${stats.isBalanced ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Status Keseimbangan</span>
-              <div className={`text-lg font-extrabold mt-1 flex items-center gap-1.5 ${stats.isBalanced ? 'text-emerald-700' : 'text-rose-700'}`}>
-                {stats.isBalanced ? <CheckCircle2 className="w-5 h-5" /> : <AlertTriangle className="w-5 h-5" />}
-                {stats.isBalanced ? 'SEIMBANG' : 'TIDAK SEIMBANG'}
+            <div className={`p-5 rounded-xl border ${stats.isBalanced ? 'bg-emerald-50 border-emerald-200' : 'bg-rose-50 border-rose-200'}`}>
+              <span className="text-xs font-medium text-slate-700">Status keseimbangan</span>
+              <div className={`text-lg font-semibold mt-2 flex items-center gap-1.5 ${stats.isBalanced ? 'text-emerald-700' : 'text-rose-700'}`}>
+                {stats.isBalanced ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
+                {stats.isBalanced ? 'Seimbang' : 'Tidak seimbang'}
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">Double Entry Accounting Check</p>
+              <p className="text-xs text-slate-500 mt-1">Validasi double entry</p>
             </div>
           </div>
 
@@ -528,7 +526,7 @@ export default function JournalModule({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold tracking-wider text-[11px]">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                     <th className="py-3 px-4">No. Jurnal</th>
                     <th className="py-3 px-4">Tanggal</th>
                     <th className="py-3 px-4">Jenis Jurnal</th>
@@ -676,7 +674,7 @@ export default function JournalModule({
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-3 px-4">Kode</th>
                   <th className="py-3 px-4">Periode</th>
                   <th className="py-3 px-4 text-center">Triwulan</th>
@@ -751,7 +749,7 @@ export default function JournalModule({
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-2.5 px-4">Jenis Jurnal</th>
                   <th className="py-2.5 px-4">Prefix</th>
                   <th className="py-2.5 px-4">Pola Format</th>
@@ -801,7 +799,7 @@ export default function JournalModule({
           <div className="overflow-x-auto border border-slate-200 rounded-xl">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-2.5 px-4">Waktu</th>
                   <th className="py-2.5 px-4">Pengguna</th>
                   <th className="py-2.5 px-4">Aksi</th>

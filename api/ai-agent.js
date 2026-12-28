@@ -1,24 +1,123 @@
 /**
- * Vercel Serverless Function: /api/ai-agent
- * Menghubungkan Web ERP langsung ke Gemini API (gemini-2.5-flash)
- * untuk mode Chat Analitik Keuangan & OCR Nota/Invoice -> Draft PR.
+ * Vercel Serverless Function: /api/ai-agent (HARDENED — SEC-04)
+ * - Wajib JWT Supabase Auth valid (Authorization: Bearer <access_token>)
+ * - CORS dibatasi ke whitelist ALLOWED_ORIGINS (tanpa '*')
+ * - Rate limit per user/IP (sliding window 20 req / menit -> 429)
+ * - Batas ukuran gambar OCR (maks 4 MB decoded -> 413) & validasi MIME allowlist
+ * - GEMINI_API_KEY murni dari environment variable server
  */
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX_REQ = 20;
+
+// Catatan: in-memory map efektif per warm serverless instance.
+// Untuk skala multi-instance tinggi, hubungkan ke Upstash Redis / Vercel KV.
+const rateBuckets = new Map();
+
+function checkRateLimit(key) {
+  const now = Date.now();
+  const entry = rateBuckets.get(key) || [];
+  const recent = entry.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (recent.length >= RATE_LIMIT_MAX_REQ) {
+    return false;
+  }
+  recent.push(now);
+  rateBuckets.set(key, recent);
+  return true;
+}
+
+export function resetRateLimitBucketsForTest() {
+  rateBuckets.clear();
+}
+
+function getAllowedOrigins() {
+  const raw = String(process.env.ALLOWED_ORIGINS || '').trim();
+  const list = raw
+    ? raw.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  if (process.env.NODE_ENV !== 'production') {
+    list.push('http://localhost:5173', 'http://127.0.0.1:5173');
+  }
+  return list;
+}
+
+async function verifySupabaseJwt(authHeader) {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, error: 'Unauthorized: Bearer token wajib disertakan.' };
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    return { ok: false, status: 401, error: 'Unauthorized: token kosong.' };
+  }
+
+  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return { ok: false, status: 500, error: 'Konfigurasi Supabase Auth server belum lengkap.' };
+  }
+
+  try {
+    const resp = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (!resp.ok) {
+      return { ok: false, status: 401, error: 'Unauthorized: token Supabase tidak valid atau kedaluwarsa.' };
+    }
+    const user = await resp.json();
+    if (!user?.id) {
+      return { ok: false, status: 401, error: 'Unauthorized: identitas user tidak ditemukan.' };
+    }
+    return { ok: true, user };
+  } catch {
+    return { ok: false, status: 503, error: 'Gagal memverifikasi token ke Supabase Auth.' };
+  }
+}
 
 export default async function handler(req, res) {
-  // CORS headers untuk kemudahan akses local/preview
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers?.origin || '';
+  const allowedOrigins = getAllowedOrigins();
+
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-gemini-api-key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (origin) {
+    if (allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    } else {
+      return res.status(403).json({ error: 'CORS: Origin tidak diizinkan.' });
+    }
+  }
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'GET' && req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method tidak diizinkan.' });
+  }
+
+  // Wajib JWT Supabase Auth pada GET maupun POST
+  const auth = await verifySupabaseJwt(req.headers?.authorization || '');
+  if (!auth.ok) {
+    return res.status(auth.status).json({ error: auth.error });
+  }
+
+  // Rate limiting per user_id + IP
+  const ip = req.headers?.['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
+  const rlKey = `${auth.user.id}:${ip}`;
+  if (!checkRateLimit(rlKey)) {
+    return res.status(429).json({ error: 'Terlalu banyak permintaan. Coba lagi dalam 1 menit.' });
   }
 
   const serverKey = process.env.GEMINI_API_KEY || '';
-  const clientKey = typeof req.headers['x-gemini-api-key'] === 'string' ? req.headers['x-gemini-api-key'].trim() : '';
-  const apiKey = serverKey || clientKey;
 
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -28,13 +127,9 @@ export default async function handler(req, res) {
     });
   }
 
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method tidak diizinkan.' });
-  }
-
-  if (!apiKey) {
+  if (!serverKey) {
     return res.status(400).json({
-      error: 'GEMINI_API_KEY belum diatur di Vercel Environment Variables atau pengaturan AI Agent.',
+      error: 'GEMINI_API_KEY belum diatur di environment variable server.',
       code: 'MISSING_API_KEY'
     });
   }
@@ -43,12 +138,20 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     const { mode = 'chat', message = '', history = [], erpSnapshot = {}, imageBase64 = '', mimeType = 'image/jpeg' } = body;
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(serverKey)}`;
 
     if (mode === 'ocr_receipt') {
-      if (!imageBase64) {
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
         return res.status(400).json({ error: 'Gambar nota/invoice tidak ditemukan.' });
       }
+      if (!ALLOWED_MIME_TYPES.has(String(mimeType || '').toLowerCase())) {
+        return res.status(400).json({ error: 'Format gambar tidak diizinkan. Gunakan JPEG, PNG, atau WebP.' });
+      }
+      const approxBytes = Math.ceil((imageBase64.length * 3) / 4);
+      if (approxBytes > MAX_IMAGE_BYTES) {
+        return res.status(413).json({ error: 'Ukuran gambar melebihi batas maksimal 4 MB.' });
+      }
+
       const ocrPrompt =
         'Anda adalah asisten akuntansi OCR ERP Indonesia. Ekstrak data dari gambar nota/invoice pembelian ini ke dalam format JSON valid SAJA tanpa markdown code fence.\n' +
         'Struktur JSON wajib:\n' +
@@ -96,7 +199,6 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, mode: 'ocr_receipt', extracted });
     }
 
-    // Default mode: 'chat'
     const systemInstruction =
       'Anda adalah **AI Finance, Tax & Travel ERP Agent** yang tertanam langsung di aplikasi Finance & Tax Core (Travel ERP) milik pengguna di Indonesia.\n' +
       'ATURAN KETAT:\n' +
@@ -107,13 +209,13 @@ export default async function handler(req, res) {
       `DATA ERP REAL-TIME:\n${JSON.stringify(erpSnapshot)}`;
 
     const contents = [
-      ...(Array.isArray(history) ? history.slice(-6) : []).map(h => ({
+      ...(Array.isArray(history) ? history.slice(-6) : []).map((h) => ({
         role: h.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: String(h.text || '') }]
+        parts: [{ text: String(h.text || '').slice(0, 4000) }]
       })),
       {
         role: 'user',
-        parts: [{ text: String(message || 'Berikan ringkasan keuangan hari ini.') }]
+        parts: [{ text: String(message || 'Berikan ringkasan keuangan hari ini.').slice(0, 4000) }]
       }
     ];
 
@@ -138,7 +240,7 @@ export default async function handler(req, res) {
     }
 
     const replyText =
-      data?.candidates?.[0]?.content?.parts?.map(p => p.text).filter(Boolean).join('\n') ||
+      data?.candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join('\n') ||
       'Maaf, tidak ada respons dari AI.';
 
     return res.status(200).json({ ok: true, mode: 'chat', text: replyText });

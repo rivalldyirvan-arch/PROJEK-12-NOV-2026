@@ -295,30 +295,25 @@ export default function ProductModule({
 
   return (
     <div className="space-y-6">
-      {/* Header & Title Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 p-6 rounded-2xl text-white shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4 border border-slate-700/60">
-        <div>
-          <div className="flex items-center gap-2.5 mb-1.5">
-            <span className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl border border-emerald-500/30">
-              <Package className="w-5 h-5" />
-            </span>
-            <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-              Master Data ERP
-            </span>
+      {/* Header */}
+      <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Package className="w-5 h-5 text-slate-400 shrink-0" />
+          <div>
+            <h1 className="text-lg font-semibold text-slate-900">
+              Daftar Produk &amp; Jasa
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Katalog barang &amp; jasa terintegrasi dengan akun COA, pajak PPN, dan pengajuan pembelian
+            </p>
           </div>
-          <h1 className="text-xl md:text-2xl font-extrabold text-white tracking-tight">
-            Modul Master Produk & Jasa
-          </h1>
-          <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
-            Kelola katalog barang & jasa terintegrasi dengan Akun COA, Ketentuan Pajak PPN (1.1%, 11%), serta otomatisasi pada Modul Pembelian (Purchase Request).
-          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => onRefresh && onRefresh()}
-            className="p-2.5 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-xl transition cursor-pointer"
+            className="h-9 w-9 flex items-center justify-center text-slate-500 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors cursor-pointer"
             title="Refresh Data"
           >
             <RefreshCw className="w-4 h-4" />
@@ -327,7 +322,7 @@ export default function ProductModule({
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg shadow-emerald-900/40 transition flex items-center gap-2 cursor-pointer"
+              className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-medium rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Tambah Produk / Jasa</span>
@@ -337,80 +332,50 @@ export default function ProductModule({
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Total Katalog
-            </span>
-            <span className="text-xl font-extrabold text-slate-800 font-mono mt-0.5 block">
-              {stats.total}
-            </span>
-            <span className="text-[10px] text-slate-400">Item Terdaftar</span>
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Total katalog</span>
+            <Boxes className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="p-3 bg-slate-100 text-slate-700 rounded-xl">
-            <Boxes className="w-5 h-5" />
-          </div>
+          <span className="text-xl font-semibold text-slate-900 tabular-nums mt-2 block">{stats.total}</span>
+          <span className="text-xs text-slate-500 mt-0.5 block">Item terdaftar</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Tipe Barang
-            </span>
-            <span className="text-xl font-extrabold text-blue-700 font-mono mt-0.5 block">
-              {stats.goods}
-            </span>
-            <span className="text-[10px] text-slate-400">Fisik / Persediaan</span>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Tipe barang</span>
+            <Package className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-            <Package className="w-5 h-5" />
-          </div>
+          <span className="text-xl font-semibold text-slate-900 tabular-nums mt-2 block">{stats.goods}</span>
+          <span className="text-xs text-slate-500 mt-0.5 block">Fisik / persediaan</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Tipe Jasa
-            </span>
-            <span className="text-xl font-extrabold text-purple-700 font-mono mt-0.5 block">
-              {stats.services}
-            </span>
-            <span className="text-[10px] text-slate-400">Non-Fisik / Keahlian</span>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Tipe jasa</span>
+            <Layers className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-            <Layers className="w-5 h-5" />
-          </div>
+          <span className="text-xl font-semibold text-slate-900 tabular-nums mt-2 block">{stats.services}</span>
+          <span className="text-xs text-slate-500 mt-0.5 block">Non-fisik / keahlian</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Dapat Dibeli
-            </span>
-            <span className="text-xl font-extrabold text-emerald-700 font-mono mt-0.5 block">
-              {stats.purchased}
-            </span>
-            <span className="text-[10px] text-slate-400">Pengadaan / PR</span>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Dapat dibeli</span>
+            <ArrowDownRight className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-            <ArrowDownRight className="w-5 h-5" />
-          </div>
+          <span className="text-xl font-semibold text-slate-900 tabular-nums mt-2 block">{stats.purchased}</span>
+          <span className="text-xs text-slate-500 mt-0.5 block">Pengadaan / PR</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-              Dapat Dijual
-            </span>
-            <span className="text-xl font-extrabold text-amber-700 font-mono mt-0.5 block">
-              {stats.sold}
-            </span>
-            <span className="text-[10px] text-slate-400">Penjualan Mitra</span>
+        <div className="bg-white p-4 rounded-xl border border-slate-200">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Dapat dijual</span>
+            <ArrowUpRight className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="p-3 bg-amber-50 text-amber-600 rounded-xl">
-            <ArrowUpRight className="w-5 h-5" />
-          </div>
+          <span className="text-xl font-semibold text-emerald-700 tabular-nums mt-2 block">{stats.sold}</span>
+          <span className="text-xs text-slate-500 mt-0.5 block">Penjualan mitra</span>
         </div>
       </div>
 
@@ -516,11 +481,11 @@ export default function ProductModule({
         </div>
       ) : viewMode === 'table' ? (
         /* TABLE VIEW */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px] tracking-wider">
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-3 px-4 w-12 text-center">No</th>
                   <th className="py-3 px-4 w-36">Kode / No. Produk</th>
                   <th className="py-3 px-4">Nama Produk & Jasa</th>

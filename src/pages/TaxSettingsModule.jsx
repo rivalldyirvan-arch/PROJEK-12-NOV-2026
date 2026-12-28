@@ -149,15 +149,13 @@ export default function TaxSettingsModule({
   return (
     <div className="space-y-5 max-w-6xl">
       {/* Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
-            <Settings className="w-5 h-5" />
-          </div>
+          <Settings className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-extrabold text-slate-800">Pengaturan Pajak & COA</h2>
-            <p className="text-xs text-slate-500">
-              Konfigurasi terpusat PPN, PPh, serta mapping COA otomatis untuk Pembelian & Penjualan (tidak mengubah jurnal historis)
+            <h2 className="text-lg font-semibold text-slate-900">Pengaturan Pajak &amp; COA</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Konfigurasi PPN, PPh, dan mapping COA otomatis untuk Pembelian &amp; Penjualan
             </p>
           </div>
         </div>
@@ -165,9 +163,9 @@ export default function TaxSettingsModule({
           <button
             type="button"
             onClick={handleReset}
-            className="px-3.5 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-4 h-4 text-slate-500" />
             Reset Default
           </button>
           <button

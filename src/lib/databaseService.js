@@ -31,6 +31,26 @@ import {
   buildPayrollJournalLines,
   buildSeparatedPayrollJournals
 } from './payrollService.js';
+import {
+  loadInvoiceTemplateSettings,
+  saveInvoiceTemplateSettings
+} from './invoiceTemplateService.js';
+
+/**
+ * OPS-02: Penanganan error tulis Supabase secara eksplisit.
+ * Selalu melempar Error untuk tabel keuangan.
+ * Fallback ke localStorage HANYA diizinkan jika non-produksi DAN VITE_DEMO_MODE=true.
+ */
+const isExplicitDemoFallbackAllowed = () =>
+  !import.meta.env?.PROD && String(import.meta.env?.VITE_DEMO_MODE || '').toLowerCase() === 'true';
+
+function handleFinancialWriteError(context, err) {
+  const msg = err?.message || String(err || 'Kesalahan database tidak diketahui');
+  console.error(`[OPS-02 Supabase Write Error] ${context}:`, msg);
+  if (!isExplicitDemoFallbackAllowed()) {
+    throw new Error(`Gagal menyimpan ${context} ke server Supabase: ${msg}`);
+  }
+}
 
 const STORAGE_KEYS = {
   COA: 'app_coa_data',
@@ -566,7 +586,7 @@ export async function savePurchaseRequest(pr) {
       if (err?.message?.includes('Nomor Pengajuan') || err?.message?.includes('Gagal menyimpan pengajuan')) {
         throw err;
       }
-      console.error('Error saving purchase request to Supabase:', err);
+      handleFinancialWriteError('purchase_requests (upsert)', err);
     }
   }
 
@@ -884,10 +904,10 @@ export async function saveTaxRecord(record) {
         notes: newRecord.notes || ''
       };
       const { error } = await supabase.from('tax_records').upsert(dbPayload);
-      if (error) console.error('Supabase upsert tax record error:', error);
+      if (error) handleFinancialWriteError('tax_records (upsert)', error);
       return newRecord;
     } catch (err) {
-      console.error('Error saving tax record to Supabase:', err);
+      handleFinancialWriteError('tax_records (upsert)', err);
     }
   }
 
@@ -908,10 +928,11 @@ export async function deleteTaxRecord(id) {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('tax_records').delete().eq('id', id);
+      const { error } = await supabase.from('tax_records').delete().eq('id', id);
+      if (error) handleFinancialWriteError('tax_records (delete)', error);
       return true;
     } catch (err) {
-      console.error('Supabase delete tax record error:', err);
+      handleFinancialWriteError('tax_records (delete)', err);
     }
   }
 
@@ -929,12 +950,15 @@ export async function fetchUsers() {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      const { data, error } = await supabase.from('app_users').select('*').order('created_at', { ascending: true });
+      const { data, error } = await supabase
+        .from('app_users')
+        .select('id, auth_user_id, email, full_name, role, department, phone, is_active, last_login')
+        .order('created_at', { ascending: true });
       if (!error && data && data.length > 0) {
         return data.map(u => ({
           id: u.id,
+          authUserId: u.auth_user_id || null,
           email: u.email,
-          password: u.password,
           fullName: u.full_name,
           role: u.role,
           department: u.department,
@@ -968,8 +992,8 @@ export async function saveUser(user) {
     try {
       const dbPayload = {
         id: newUser.id,
+        auth_user_id: newUser.authUserId || null,
         email: newUser.email,
-        password: newUser.password,
         full_name: newUser.fullName,
         role: newUser.role,
         department: newUser.department || '',
@@ -1535,22 +1559,18 @@ export async function recordAuditLog({
 
   const supabase = getSupabase();
   if (supabase) {
-    try {
-      await supabase.from('audit_logs').insert({
-        id: logItem.id,
-        user_id: logItem.userId,
-        user_name: logItem.userName,
-        action: logItem.action,
-        entity_type: logItem.entityType,
-        entity_id: logItem.entityId,
-        reference_no: logItem.referenceNo,
-        before_data: logItem.beforeData,
-        after_data: logItem.afterData,
-        reason: logItem.reason,
-        created_at: logItem.createdAt
-      });
-    } catch (err) {
-      console.warn('Supabase insert audit_logs error:', err);
+    const { error: auditErr } = await supabase.rpc('log_audit_event', {
+      p_action: logItem.action,
+      p_entity_type: logItem.entityType,
+      p_entity_id: logItem.entityId,
+      p_reference_no: logItem.referenceNo,
+      p_before_data: logItem.beforeData,
+      p_after_data: logItem.afterData,
+      p_reason: logItem.reason
+    });
+    if (auditErr) {
+      console.warn('Supabase RPC log_audit_event gagal:', auditErr.message);
+      throw new Error(`Gagal mencatat audit log ke Supabase: ${auditErr.message}`);
     }
   }
 
@@ -1629,7 +1649,7 @@ export async function saveAccountingPeriod(period, currentUser = null, reason = 
         updated_at: newPeriod.updatedAt
       });
     } catch (err) {
-      console.warn('Supabase upsert accounting_periods error:', err);
+      handleFinancialWriteError('accounting_periods (upsert)', err);
     }
   }
 
@@ -1952,27 +1972,7 @@ export async function saveJournalEntry(entry, options = {}) {
         });
 
         if (rpcError) {
-          // Fallback upsert langsung jika RPC belum di-deploy ke Supabase
-          console.warn('RPC post_journal_entry_atomic fallback:', rpcError.message);
-          await supabase.from('journal_entries').upsert({
-            id: newEntry.id,
-            entry_number: newEntry.entryNumber,
-            entry_date: newEntry.entryDate,
-            period_code: newEntry.periodCode,
-            journal_type: newEntry.journalType,
-            source_module: newEntry.sourceModule,
-            reference_id: newEntry.referenceId || null,
-            reference_no: newEntry.referenceNo || null,
-            description: newEntry.description,
-            vendor_or_customer: newEntry.vendorOrCustomer || null,
-            department: newEntry.department || null,
-            total_debit: newEntry.totalDebit,
-            total_credit: newEntry.totalCredit,
-            status: newEntry.status,
-            posted_by: newEntry.postedBy || 'Sistem',
-            posted_at: newEntry.postedAt,
-            lines: newEntry.lines
-          });
+          throw new Error(`Gagal memposting jurnal ke Supabase (RPC post_journal_entry_atomic): ${rpcError.message}`);
         } else if (prevEntry) {
           // Pastikan kolom header tambahan (entry_number, reference_no, vendor_or_customer, department) ikut ter-update saat edit
           await supabase
@@ -2578,9 +2578,10 @@ export async function saveFixedAsset(asset) {
         status: newAsset.status,
         last_depreciation_date: newAsset.lastDepreciationDate || null
       };
-      await supabase.from('fixed_assets').upsert(dbPayload);
+      const { error } = await supabase.from('fixed_assets').upsert(dbPayload);
+      if (error) handleFinancialWriteError('fixed_assets (upsert)', error);
     } catch (err) {
-      console.warn('Supabase upsert fixed_assets error:', err);
+      handleFinancialWriteError('fixed_assets (upsert)', err);
     }
   }
 
@@ -2601,9 +2602,10 @@ export async function deleteFixedAsset(id) {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('fixed_assets').delete().eq('id', id);
+      const { error } = await supabase.from('fixed_assets').delete().eq('id', id);
+      if (error) handleFinancialWriteError('fixed_assets (delete)', error);
     } catch (err) {
-      console.warn('Supabase delete fixed asset error:', err);
+      handleFinancialWriteError('fixed_assets (delete)', err);
     }
   }
   const localList = await fetchFixedAssets();
@@ -3487,7 +3489,7 @@ export async function deleteDocument(doc, currentUser = null) {
     try {
       await supabase.from('documents').delete().eq('id', doc.id);
     } catch (err) {
-      console.warn('Supabase delete document error:', err);
+      handleFinancialWriteError('documents (delete)', err);
     }
   }
   const existing = getLocal(STORAGE_KEYS.DOCUMENTS, []);
@@ -3836,10 +3838,13 @@ export async function saveSalesInvoice(inv, options = {}) {
       };
       const { error } = await supabase.from('sales_invoices').upsert(extendedPayload);
       if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
-        await supabase.from('sales_invoices').upsert(basePayload);
+        const { error: baseErr } = await supabase.from('sales_invoices').upsert(basePayload);
+        if (baseErr) handleFinancialWriteError('sales_invoices (upsert base)', baseErr);
+      } else if (error) {
+        handleFinancialWriteError('sales_invoices (upsert)', error);
       }
     } catch (err) {
-      console.warn('Supabase upsert sales_invoices error:', err);
+      handleFinancialWriteError('sales_invoices (upsert)', err);
     }
   }
 
@@ -4139,7 +4144,7 @@ export async function saveOperationalExpense(exp, options = {}) {
         created_by: newExp.createdBy
       });
     } catch (err) {
-      console.warn('Supabase upsert operational_expenses error:', err);
+      handleFinancialWriteError('operational_expenses (upsert)', err);
     }
   }
 
@@ -4257,7 +4262,7 @@ export async function saveCashBankTransaction(tx, options = {}) {
         created_by: newTx.createdBy
       });
     } catch (err) {
-      console.warn('Supabase upsert cash_bank_transactions error:', err);
+      handleFinancialWriteError('cash_bank_transactions (upsert)', err);
     }
   }
 
@@ -4541,7 +4546,7 @@ export async function saveTourBudget(budget) {
         lines: newBudget.lines || []
       });
     } catch (err) {
-      console.warn('Supabase upsert tour_budgets error:', err);
+      handleFinancialWriteError('tour_budgets (upsert)', err);
     }
   }
   const local = getLocal(STORAGE_KEYS.TOUR_BUDGETS, INITIAL_TOUR_BUDGETS);
@@ -4638,10 +4643,13 @@ export async function saveTourBooking(booking) {
       };
       const { error } = await supabase.from('tour_bookings').upsert(extendedPayload);
       if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
-        await supabase.from('tour_bookings').upsert(basePayload);
+        const { error: baseErr } = await supabase.from('tour_bookings').upsert(basePayload);
+        if (baseErr) handleFinancialWriteError('tour_bookings (upsert base)', baseErr);
+      } else if (error) {
+        handleFinancialWriteError('tour_bookings (upsert)', error);
       }
     } catch (err) {
-      console.warn('Supabase upsert tour_bookings error:', err);
+      handleFinancialWriteError('tour_bookings (upsert)', err);
     }
   }
   const local = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, INITIAL_TOUR_BOOKINGS);
@@ -4654,9 +4662,10 @@ export async function deleteTourBooking(id) {
   const supabase = getSupabase();
   if (supabase) {
     try {
-      await supabase.from('tour_bookings').delete().eq('id', id);
+      const { error } = await supabase.from('tour_bookings').delete().eq('id', id);
+      if (error) handleFinancialWriteError('tour_bookings (delete)', error);
     } catch (err) {
-      console.warn('Supabase delete tour_bookings error:', err);
+      handleFinancialWriteError('tour_bookings (delete)', err);
     }
   }
   const local = getLocal(STORAGE_KEYS.TOUR_BOOKINGS, INITIAL_TOUR_BOOKINGS);
@@ -4901,7 +4910,7 @@ export async function createTwoStepPayment({
           }))
         );
       } catch (err) {
-        console.warn('Supabase insert two-step payment fallback notice:', err);
+        handleFinancialWriteError('payments / payment_allocations (insert)', err);
       }
     }
 
@@ -5073,7 +5082,7 @@ export async function voidTwoStepPayment(payment, reason = '', currentUser = nul
           reversal_journal_number: voidedPayment.reversalJournalNumber
         }).eq('id', payment.id);
       } catch (err) {
-        console.warn('Supabase void payment notice:', err);
+        handleFinancialWriteError('payments (void)', err);
       }
     }
 
@@ -5367,7 +5376,7 @@ export async function saveEmployee(emp) {
         await supabase.from('employees').upsert(basePayload);
       }
     } catch (err) {
-      console.warn('Supabase upsert employee error:', err);
+      handleFinancialWriteError('employees (upsert)', err);
     }
   }
 
@@ -5383,7 +5392,7 @@ export async function deleteEmployee(id) {
     try {
       await supabase.from('employees').delete().eq('id', id);
     } catch (err) {
-      console.warn('Supabase delete employee error:', err);
+      handleFinancialWriteError('employees (delete)', err);
     }
   }
   const local = getLocal(STORAGE_KEYS.EMPLOYEES, []);
@@ -5909,7 +5918,7 @@ export async function postPayrollRun({
         }).eq('id', l.id);
       }
     } catch (err) {
-      console.warn('Supabase persist payroll warning:', err);
+      handleFinancialWriteError('payroll_runs / payroll_items / employee_loans (post)', err);
     }
   }
 
@@ -6028,7 +6037,7 @@ export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
         }).eq('id', l.id);
       }
     } catch (err) {
-      console.warn('Supabase void payroll warning:', err);
+      handleFinancialWriteError('payroll_runs / employee_loans (void)', err);
     }
   }
 
@@ -6050,5 +6059,56 @@ export async function voidPayrollRun(payrollRun, reason, currentUser = null) {
   });
 
   return { payrollRun: voidedRun, reversalEntry, reversalEntries };
+}
+
+// ============================================================================
+// 16. PENGATURAN TEMPLATE DOKUMEN TERPUSAT (SUPABASE <-> LOCALSTORAGE)
+// ============================================================================
+
+export async function fetchInvoiceTemplateSettingsFromSupabase() {
+  const supabase = getSupabase();
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .select('setting_value')
+        .eq('id', 'invoice_template_settings')
+        .maybeSingle();
+
+      if (!error && data?.setting_value && typeof data.setting_value === 'object') {
+        return saveInvoiceTemplateSettings(data.setting_value);
+      }
+    } catch (err) {
+      console.warn('Error fetching invoice template settings from Supabase:', err);
+    }
+  }
+  return loadInvoiceTemplateSettings();
+}
+
+export async function saveInvoiceTemplateSettingsToSupabase(settings, userName = 'Admin') {
+  const savedLocal = saveInvoiceTemplateSettings(settings);
+  const supabase = getSupabase();
+  let syncedToSupabase = false;
+  let syncError = null;
+
+  if (supabase) {
+    try {
+      const { error } = await supabase.from('app_settings').upsert({
+        id: 'invoice_template_settings',
+        setting_value: savedLocal,
+        updated_by: userName || 'Admin',
+        updated_at: new Date().toISOString()
+      });
+      if (error) {
+        syncError = error.message;
+      } else {
+        syncedToSupabase = true;
+      }
+    } catch (err) {
+      syncError = err?.message || 'Gagal sinkron ke Supabase';
+    }
+  }
+
+  return { settings: savedLocal, syncedToSupabase, syncError };
 }
 

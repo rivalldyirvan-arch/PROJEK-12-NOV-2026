@@ -360,28 +360,24 @@ export default function TaxModule({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-              <ReceiptText className="w-5 h-5" />
-            </div>
-              <div>
-              <h2 className="text-lg font-bold text-slate-800">Rekap Pajak PPh &amp; PPN</h2>
-              <p className="text-xs text-slate-500">Rekapitulasi SPT Masa PPh Unifikasi, Rekonsiliasi PPN Masukan vs Keluaran, ID Billing, NTPN &amp; Bupot</p>
-            </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-3">
+          <ReceiptText className="w-5 h-5 text-slate-400 shrink-0" />
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Rekap Pajak PPh &amp; PPN</h2>
+            <p className="text-xs text-slate-500 mt-0.5">SPT Masa PPh Unifikasi, rekonsiliasi PPN, ID Billing, NTPN &amp; bupot</p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex bg-slate-100 p-1 rounded-xl">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex bg-slate-100 p-1 rounded-lg gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTaxTab('pph')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTaxTab === 'pph' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              className={`h-8 px-3 rounded-md text-xs font-medium transition-colors ${
+                activeTaxTab === 'pph' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Rekap PPh
@@ -389,8 +385,8 @@ export default function TaxModule({
             <button
               type="button"
               onClick={() => setActiveTaxTab('ppn')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTaxTab === 'ppn' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+              className={`h-8 px-3 rounded-md text-xs font-medium transition-colors tabular-nums ${
+                activeTaxTab === 'ppn' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Rekap PPN ({ppnTransactions.length})
@@ -400,14 +396,14 @@ export default function TaxModule({
             <>
               <button
                 onClick={handleExportCSV}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+                className="h-9 px-3 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" />
+                <Download className="w-4 h-4 text-slate-500" />
                 Ekspor CSV PPh
               </button>
               <button
                 onClick={handleOpenAdd}
-                className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
+                className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
                 Catat Pajak Baru
@@ -416,9 +412,9 @@ export default function TaxModule({
           ) : (
             <button
               onClick={handleExportPpnCSV}
-              className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+              className="h-9 px-3 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-4 h-4 text-slate-500" />
               Ekspor CSV PPN
             </button>
           )}
@@ -429,23 +425,23 @@ export default function TaxModule({
         <div className="space-y-4">
           {/* 4 Kartu Ringkasan PPN */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Keluaran (Penjualan)</span>
-              <div className="text-lg font-bold text-slate-900 mt-1 font-mono">{formatRupiah(totalPpnKeluaran)}</div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">PPN keluaran (penjualan)</span>
+              <div className="text-lg font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(totalPpnKeluaran)}</div>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Masukan Dikreditkan</span>
-              <div className="text-lg font-bold text-blue-700 mt-1 font-mono">{formatRupiah(totalPpnMasukanCreditable)}</div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">PPN masukan dikreditkan</span>
+              <div className="text-lg font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(totalPpnMasukanCreditable)}</div>
             </div>
-            <div className="bg-white p-4 rounded-xl border border-slate-200">
-              <span className="text-[11px] text-slate-500 font-semibold uppercase">PPN Tidak Dikreditkan (Beban)</span>
-              <div className="text-lg font-bold text-slate-600 mt-1 font-mono">{formatRupiah(totalPpnMasukanNonCreditable)}</div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs text-slate-500 font-medium">PPN tidak dikreditkan</span>
+              <div className="text-lg font-semibold text-slate-600 mt-2 tabular-nums">{formatRupiah(totalPpnMasukanNonCreditable)}</div>
             </div>
-            <div className={`p-4 rounded-xl border ${netPpnPayable > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
-              <span className="text-[11px] font-semibold uppercase text-slate-600">
-                {netPpnPayable > 0 ? 'Kurang Bayar PPN (Setor)' : netPpnPayable < 0 ? 'Lebih Bayar PPN (Kompensasi)' : 'Status PPN Nihil'}
+            <div className={`p-5 rounded-xl border ${netPpnPayable > 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
+              <span className="text-xs font-medium text-slate-700">
+                {netPpnPayable > 0 ? 'Kurang bayar PPN (setor)' : netPpnPayable < 0 ? 'Lebih bayar PPN (kompensasi)' : 'Status PPN nihil'}
               </span>
-              <div className={`text-lg font-extrabold mt-1 font-mono ${netPpnPayable > 0 ? 'text-amber-800' : 'text-emerald-800'}`}>
+              <div className={`text-lg font-semibold mt-2 tabular-nums ${netPpnPayable > 0 ? 'text-amber-800' : 'text-emerald-800'}`}>
                 {formatRupiah(Math.abs(netPpnPayable))}
               </div>
             </div>
@@ -499,7 +495,7 @@ export default function TaxModule({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                     <th className="py-3 px-4">Tanggal</th>
                     <th className="py-3 px-4">No. Referensi</th>
                     <th className="py-3 px-4">Lawan Transaksi</th>
@@ -545,23 +541,23 @@ export default function TaxModule({
 
       {/* Top 3 Metric Badges */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Total PPh Terutang (Masa Dipilih)</span>
-          <div className="text-xl font-bold text-slate-900 mt-1">{formatRupiah(totalTaxAll)}</div>
-          <p className="text-[11px] text-slate-400 mt-0.5">{filteredList.length} Transaksi Pemotongan & Setoran</p>
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <span className="text-xs text-slate-500 font-medium">Total PPh terutang (masa dipilih)</span>
+          <div className="text-xl font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(totalTaxAll)}</div>
+          <p className="text-xs text-slate-500 mt-1 tabular-nums">{filteredList.length} transaksi pemotongan &amp; setoran</p>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Sudah Disetor (Valid NTPN)</span>
-          <div className="text-xl font-bold text-emerald-700 mt-1">{formatRupiah(totalPaid)}</div>
-          <p className="text-[11px] text-emerald-600 mt-0.5 font-medium flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Selesai disetor ke kas negara
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <span className="text-xs text-slate-500 font-medium">Sudah disetor (valid NTPN)</span>
+          <div className="text-xl font-semibold text-emerald-700 mt-2 tabular-nums">{formatRupiah(totalPaid)}</div>
+          <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Selesai disetor ke kas negara
           </p>
         </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-xs text-slate-500 font-semibold uppercase tracking-wider">Belum Disetor / Siap Billing</span>
-          <div className="text-xl font-bold text-amber-700 mt-1">{formatRupiah(totalUnpaid)}</div>
-          <p className="text-[11px] text-amber-600 mt-0.5 font-medium flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" /> Segera bayar sebelum tgl 15
+        <div className="bg-white p-5 rounded-xl border border-slate-200">
+          <span className="text-xs text-slate-500 font-medium">Belum disetor / siap billing</span>
+          <div className="text-xl font-semibold text-amber-700 mt-2 tabular-nums">{formatRupiah(totalUnpaid)}</div>
+          <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-600" /> Jatuh tempo sebelum tgl 15
           </p>
         </div>
       </div>
@@ -645,7 +641,7 @@ export default function TaxModule({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 uppercase font-bold tracking-wider">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                 <th className="py-3 px-3.5">Masa/Tgl</th>
                 <th className="py-3 px-3.5">Jenis Pajak</th>
                 <th className="py-3 px-3.5">Wajib Pajak / Rekanan</th>

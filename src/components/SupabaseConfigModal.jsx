@@ -186,8 +186,8 @@ CREATE TABLE IF NOT EXISTS app_roles (
 
 CREATE TABLE IF NOT EXISTS app_users (
     id TEXT PRIMARY KEY,
+    auth_user_id UUID UNIQUE,
     email VARCHAR(255) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL,
     full_name VARCHAR(255) NOT NULL,
     role VARCHAR(50) NOT NULL,
     department VARCHAR(100),
@@ -230,26 +230,11 @@ ALTER TABLE tax_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_roles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_users ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Allow public all access on coa" ON coa FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on vendors" ON vendors FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on products" ON products FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on purchase_requests" ON purchase_requests FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on tax_records" ON tax_records FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on app_roles" ON app_roles FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow public all access on app_users" ON app_users FOR ALL USING (true) WITH CHECK (true);
-
--- Seed Roles & Admin
-INSERT INTO app_roles (id, name, description, permissions, is_system) VALUES
-('role-admin', 'Admin', 'Super Administrator penuh', '["manage_users", "manage_roles", "manage_coa", "manage_vendors", "create_purchase", "approve_purchase", "pay_purchase", "manage_taxes", "view_reports"]'::jsonb, true),
-('role-finance', 'Finance & Accounting', 'Kelola Keuangan & Pembayaran', '["manage_coa", "manage_vendors", "create_purchase", "approve_purchase", "pay_purchase", "manage_taxes", "view_reports"]'::jsonb, true),
-('role-tax', 'Tax Officer', 'Petugas Pajak PPh', '["manage_vendors", "manage_taxes", "view_reports"]'::jsonb, true),
-('role-manager', 'Manager', 'Approval Pengajuan Pembelian', '["create_purchase", "approve_purchase", "view_reports"]'::jsonb, true),
-('role-staff', 'Staff / Requester', 'Pengajuan Pembelian', '["create_purchase", "view_reports"]'::jsonb, true)
-ON CONFLICT (id) DO NOTHING;
-
-INSERT INTO app_users (id, email, password, full_name, role, department, phone, is_active) VALUES
-('usr-1', 'admin@perusahaan.com', 'admin123', 'Irvan Kholik (Super Admin)', 'Admin', 'Executive & IT', '0812-9988-7766', true)
-ON CONFLICT (id) DO NOTHING;`;
+-- Jalankan migrasi keamanan RLS & RBAC dari repo:
+-- 1. supabase/migration_security_auth_rbac.sql
+-- 2. supabase/migration_security_rls.sql
+-- 3. supabase/migration_security_rpc.sql
+-- JANGAN gunakan policy USING (true) di produksi.`;
 
   const copySql = () => {
     navigator.clipboard.writeText(sqlSample);

@@ -560,48 +560,46 @@ export default function SalesModule({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl">
-            <TrendingUp className="w-5 h-5" />
-          </div>
+          <TrendingUp className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-bold text-slate-800">Penjualan &amp; Piutang Usaha (Accounts Receivable)</h2>
-            <p className="text-xs text-slate-500">
-              Pencatatan faktur penjualan, PPN Keluaran, dan penerimaan pelunasan piutang dengan jurnal otomatis ke Buku Besar
+            <h2 className="text-lg font-semibold text-slate-900">Penjualan &amp; Piutang Usaha</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Faktur penjualan, PPN Keluaran, dan penerimaan pelunasan piutang dengan jurnal otomatis
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex bg-slate-100 p-1 rounded-xl">
-            <button onClick={() => setActiveSubTab('invoices')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'invoices' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
-              <FileText className="w-3.5 h-3.5 inline mr-1" /> Faktur Penjualan
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg gap-0.5">
+            <button onClick={() => setActiveSubTab('invoices')} className={`h-8 px-3 text-xs font-medium rounded-md transition-colors ${activeSubTab === 'invoices' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>
+              Faktur Penjualan
             </button>
-            <button onClick={() => setActiveSubTab('billing-summary')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'billing-summary' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-600'}`}>
-              <FileSpreadsheet className="w-3.5 h-3.5 inline mr-1" /> Billing Summary ({billingSummaries.filter(b => b.status !== 'Dibatalkan').length})
+            <button onClick={() => setActiveSubTab('billing-summary')} className={`h-8 px-3 text-xs font-medium rounded-md transition-colors tabular-nums ${activeSubTab === 'billing-summary' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>
+              Billing Summary ({billingSummaries.filter(b => b.status !== 'Dibatalkan').length})
             </button>
-            <button onClick={() => setActiveSubTab('customers')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'customers' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
-              <Users className="w-3.5 h-3.5 inline mr-1" /> Pelanggan ({customers.length})
+            <button onClick={() => setActiveSubTab('customers')} className={`h-8 px-3 text-xs font-medium rounded-md transition-colors tabular-nums ${activeSubTab === 'customers' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>
+              Pelanggan ({customers.length})
             </button>
-            <button onClick={() => setActiveSubTab('margin-report')} className={`px-3 py-1.5 text-xs font-bold rounded-lg ${activeSubTab === 'margin-report' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'}`}>
-              <TrendingUp className="w-3.5 h-3.5 inline mr-1" /> Laporan Penjualan &amp; Margin
+            <button onClick={() => setActiveSubTab('margin-report')} className={`h-8 px-3 text-xs font-medium rounded-md transition-colors ${activeSubTab === 'margin-report' ? 'bg-white text-slate-900 border border-slate-200' : 'text-slate-600 hover:text-slate-900'}`}>
+              Laporan Margin
             </button>
           </div>
 
           {activeSubTab === 'customers' ? (
             <button
               onClick={() => setIsCustomerModalOpen(true)}
-              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5"
+              className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> Tambah Pelanggan
             </button>
           ) : (
             <button
               onClick={handleOpenCreateInvoice}
-              className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl flex items-center gap-1.5"
+              className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" /> Buat Faktur Penjualan
             </button>
@@ -613,22 +611,22 @@ export default function SalesModule({
       {(activeSubTab === 'invoices' || activeSubTab === 'customers') && (
         <>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Total Penjualan Terposting</span>
-          <div className="text-xl font-extrabold text-slate-900 mt-1 font-mono">{formatRupiah(summary.totalSales)}</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Piutang Belum Tertagih (AR)</span>
-          <div className="text-xl font-extrabold text-amber-700 mt-1 font-mono">{formatRupiah(summary.totalRemainingAR)}</div>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200">
-          <span className="text-[11px] font-bold text-slate-500 uppercase">Total Kas Diterima</span>
-          <div className="text-xl font-extrabold text-emerald-700 mt-1 font-mono">{formatRupiah(summary.totalCollected)}</div>
-        </div>
-      </div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs font-medium text-slate-500">Total penjualan terposting</span>
+              <div className="text-xl font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(summary.totalSales)}</div>
+            </div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs font-medium text-slate-500">Piutang belum tertagih (AR)</span>
+              <div className="text-xl font-semibold text-amber-700 mt-2 tabular-nums">{formatRupiah(summary.totalRemainingAR)}</div>
+            </div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200">
+              <span className="text-xs font-medium text-slate-500">Total kas diterima</span>
+              <div className="text-xl font-semibold text-emerald-700 mt-2 tabular-nums">{formatRupiah(summary.totalCollected)}</div>
+            </div>
+          </div>
 
       {/* Search & Filter Bar */}
-      <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -637,10 +635,10 @@ export default function SalesModule({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               activeSubTab === 'invoices'
-                ? 'Cari nomor invoice, tanggal, nama pelanggan, keterangan, Tour Code, jurnal, atau nominal...'
-                : 'Cari kode, nama pelanggan, NPWP, telepon, atau termin...'
+                ? 'Cari no. invoice, pelanggan, Tour Code, atau nominal'
+                : 'Cari kode, nama pelanggan, NPWP, atau termin'
             }
-            className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+            className="w-full h-9 pl-9 pr-8 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
           />
           {searchQuery && (
             <button
@@ -762,11 +760,11 @@ export default function SalesModule({
             );
           })()}
 
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-bold text-[11px]">
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                   <th className="py-3 px-3 w-9 text-center" title="Pilih faktur untuk Billing Summary">BS</th>
                   <th className="py-3 px-4">No. Faktur</th>
                   <th className="py-3 px-4">Tanggal</th>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileText,
   Building2,
@@ -19,6 +19,11 @@ import {
   saveInvoiceTemplateSettings,
   resetInvoiceTemplateSettings
 } from '../lib/invoiceTemplateService';
+import {
+  fetchInvoiceTemplateSettingsFromSupabase,
+  saveInvoiceTemplateSettingsToSupabase
+} from '../lib/databaseService';
+import { useAuth } from '../lib/authContext';
 import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
 
 const SAMPLE_PREVIEW_INVOICE = {
@@ -53,9 +58,17 @@ const SAMPLE_PREVIEW_INVOICE = {
 };
 
 export default function DocumentTemplateSettingsModule({ showToast }) {
+  const { currentUser } = useAuth();
   const [settings, setSettings] = useState(() => loadInvoiceTemplateSettings());
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [newBank, setNewBank] = useState({ bankName: '', accountHolder: '', accountNumber: '', instructions: '' });
+
+  useEffect(() => {
+    fetchInvoiceTemplateSettingsFromSupabase().then((remote) => {
+      if (remote) setSettings(remote);
+    });
+  }, []);
 
   const updateCompany = (field, val) => {
     setSettings(prev => ({
@@ -104,16 +117,31 @@ export default function DocumentTemplateSettingsModule({ showToast }) {
     });
   };
 
-  const handleSave = () => {
-    const saved = saveInvoiceTemplateSettings(settings);
-    setSettings(saved);
-    showToast?.('Pengaturan Template Invoice Penjualan & Identitas Perusahaan berhasil disimpan!', 'success');
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      const res = await saveInvoiceTemplateSettingsToSupabase(settings, currentUser?.fullName || 'Admin');
+      setSettings(res.settings);
+      if (res.syncError) {
+        showToast?.(`Tersimpan di lokal, namun gagal sinkron ke Supabase (${res.syncError}). Jalankan migration_app_settings.sql di Supabase.`, 'warning');
+      } else {
+        showToast?.(
+          res.syncedToSupabase
+            ? 'Pengaturan Template Invoice & Identitas Perusahaan tersimpan dan tersinkron ke Supabase (berlaku di semua komputer)!'
+            : 'Pengaturan Template Invoice & Identitas Perusahaan berhasil disimpan di lokal!',
+          'success'
+        );
+      }
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (!window.confirm('Reset pengaturan template invoice ke nilai default?')) return;
     const def = resetInvoiceTemplateSettings();
     setSettings(def);
+    await saveInvoiceTemplateSettingsToSupabase(def, currentUser?.fullName || 'Admin');
     showToast?.('Template invoice dikembalikan ke default.', 'info');
   };
 

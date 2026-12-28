@@ -552,26 +552,24 @@ export default function TourModule({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
-            <MapPin className="w-5 h-5" />
-          </div>
+          <MapPin className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-extrabold text-slate-800">
+            <h2 className="text-lg font-semibold text-slate-900">
               Master Tour, Itinerary & Budget Costing
             </h2>
-            <p className="text-xs text-slate-500">
-              Pusat Project / Job Costing berbasis Tour Code untuk Tour Series, Private Trip, dan MICE
+            <p className="text-xs text-slate-500 mt-0.5">
+              Job costing berbasis Tour Code untuk Tour Series, Private Trip, dan MICE
             </p>
           </div>
         </div>
         <button
           type="button"
           onClick={handleOpenCreateTour}
-          className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition flex items-center gap-1.5 cursor-pointer"
+          className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Buat Tour Baru
@@ -579,11 +577,11 @@ export default function TourModule({
       </div>
 
       {/* Master Tour Selector Grid */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px] font-bold">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                 <th className="py-3 px-4">Tour Code</th>
                 <th className="py-3 px-4">Nama Paket</th>
                 <th className="py-3 px-4">Kategori & Destinasi</th>
@@ -732,31 +730,31 @@ export default function TourModule({
             {/* TAB 1: DASHBOARD TOUR */}
             {activeSubTab === 'dashboard' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-3">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 uppercase">Seat Occupancy</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${statusBadge(selectedMetrics.status)}`}>
+                    <span className="text-xs font-medium text-slate-700">Seat occupancy</span>
+                    <span className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${statusBadge(selectedMetrics.status)}`}>
                       {selectedMetrics.status}
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[10px] text-slate-500">Quota</div>
-                      <div className="text-base font-extrabold text-slate-800">{selectedMetrics.quota}</div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Quota</div>
+                      <div className="text-base font-semibold text-slate-900 tabular-nums mt-0.5">{selectedMetrics.quota}</div>
                     </div>
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[10px] text-slate-500">Booked</div>
-                      <div className="text-base font-extrabold text-emerald-700">{selectedMetrics.bookedSeats}</div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Booked</div>
+                      <div className="text-base font-semibold text-emerald-700 tabular-nums mt-0.5">{selectedMetrics.bookedSeats}</div>
                     </div>
-                    <div className="bg-white p-2.5 rounded-lg border border-slate-200">
-                      <div className="text-[10px] text-slate-500">Available</div>
-                      <div className="text-base font-extrabold text-amber-600">{selectedMetrics.availableSeats}</div>
+                    <div className="bg-white p-3 rounded-lg border border-slate-200">
+                      <div className="text-[11px] text-slate-500">Available</div>
+                      <div className="text-base font-semibold text-amber-700 tabular-nums mt-0.5">{selectedMetrics.availableSeats}</div>
                     </div>
                   </div>
                   <div>
-                    <div className="flex justify-between text-xs font-semibold mb-1">
-                      <span>Progress Keterisian Seat</span>
-                      <span>{selectedMetrics.occupancyPercent.toFixed(1)}%</span>
+                    <div className="flex justify-between text-xs font-medium text-slate-600 mb-1 tabular-nums">
+                      <span>Progress keterisian seat</span>
+                      <span className="text-slate-900">{selectedMetrics.occupancyPercent.toFixed(1)}%</span>
                     </div>
                     <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
                       <div

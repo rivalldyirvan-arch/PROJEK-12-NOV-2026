@@ -361,62 +361,53 @@ export default function Dashboard({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-emerald-950 to-slate-900 rounded-2xl p-6 text-white shadow-xl border border-emerald-900/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-96 bg-emerald-500/10 blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold mb-2 border border-emerald-500/30">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              Sistem Keuangan & Perpajakan Terintegrasi
-            </div>
-            <h2 className="text-2xl font-bold tracking-tight">Ringkasan Eksekutif Keuangan</h2>
-            <p className="text-sm text-slate-300 mt-1 max-w-2xl">
-              Monitoring real-time saldo akun COA, kepatuhan pemotongan pajak PPh 21/22/23/25/4(2), dan alur pengajuan pembelian rekanan.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2.5">
-            <button
-              onClick={() => onNavigate('purchases')}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-900/30 transition flex items-center gap-1.5"
-            >
-              + Buat Pengajuan Baru
-            </button>
-            <button
-              onClick={() => onNavigate('taxes')}
-              className="px-4 py-2.5 bg-slate-800/80 hover:bg-slate-700 text-emerald-300 border border-emerald-700/50 rounded-xl text-xs font-bold transition flex items-center gap-1.5"
-            >
-              Rekap SPT Masa PPh
-            </button>
-          </div>
+      {/* Page Header — Quiet chrome, clear hierarchy */}
+      <div className="bg-white rounded-xl p-6 border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900">Ringkasan Keuangan</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Saldo kas & bank, kewajiban pajak PPh, dan status pengajuan pembelian periode berjalan.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => onNavigate('taxes')}
+            className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors"
+          >
+            Rekap SPT Masa PPh
+          </button>
+          <button
+            onClick={() => onNavigate('purchases')}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-medium transition-colors"
+          >
+            Buat Pengajuan Baru
+          </button>
         </div>
       </div>
 
       {/* Top 4 Metrics Cards */}
       {widgets.kpiCards !== false && (
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Kas & Bank */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition">
+        <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Kas & Bank Tersedia</span>
-            <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl">
-              <Wallet className="w-5 h-5" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Kas & bank tersedia</span>
+            <Wallet className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-slate-800">{formatRupiah(totalKasBank)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-              <span className="text-emerald-600 font-semibold">BCA & Mandiri</span> • Likuiditas lancar
+          <div className="mt-4">
+            <h3 className="text-xl font-semibold text-slate-900 tabular-nums">{formatRupiah(totalKasBank)}</h3>
+            <p className="text-xs text-slate-500 mt-1">
+              BCA & Mandiri · Likuiditas lancar
             </p>
           </div>
         </div>
 
         {/* Card 2: Pengajuan Belum Terbayarkan */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition flex flex-col justify-between">
+        <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Pengajuan Belum Terbayarkan
+              <span className="text-xs font-medium text-slate-500">
+                Pengajuan belum terbayar
               </span>
               <button
                 type="button"
@@ -424,58 +415,52 @@ export default function Dashboard({
                   setModalFilterStatus('Semua');
                   setIsUnpaidModalOpen(true);
                 }}
-                className="p-2.5 bg-amber-50 text-amber-600 hover:bg-amber-100 rounded-xl transition cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                 title="Buka rincian pengajuan belum terbayarkan"
               >
-                <Receipt className="w-5 h-5" />
+                <Receipt className="w-4 h-4" />
               </button>
             </div>
-            <div className="mt-2.5">
-              <div className="text-[11px] text-slate-400 font-medium">Total Net Payable ke Vendor:</div>
-              <h3 className="text-xl font-extrabold text-slate-900">{formatRupiah(totalUnpaidNetPayable)}</h3>
+            <div className="mt-3">
+              <h3 className="text-xl font-semibold text-slate-900 tabular-nums">{formatRupiah(totalUnpaidNetPayable)}</h3>
+              <p className="text-xs text-slate-500 mt-1">Total net payable ke vendor</p>
             </div>
           </div>
 
           {/* Breakdown Status (Clickable) */}
-          <div className="mt-3 pt-3 border-t border-slate-100 space-y-1.5">
-            {/* 1. Menunggu Persetujuan */}
+          <div className="mt-4 pt-3 border-t border-slate-100 space-y-1">
             <button
               type="button"
               onClick={() => {
                 setModalFilterStatus('Menunggu Persetujuan');
                 setIsUnpaidModalOpen(true);
               }}
-              className="w-full flex items-center justify-between p-1.5 rounded-lg hover:bg-amber-50/80 border border-transparent hover:border-amber-200 text-left transition group cursor-pointer"
+              className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-50 text-left transition-colors cursor-pointer"
               title="Klik untuk melihat data pengajuan Menunggu Persetujuan"
             >
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                <span className="text-xs font-semibold text-slate-700 group-hover:text-amber-900">
-                  Menunggu Persetujuan ({pendingRequests.length})
-                </span>
-              </div>
-              <span className="text-xs font-bold text-amber-700 font-mono">
+              <span className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                Menunggu ({pendingRequests.length})
+              </span>
+              <span className="text-xs font-medium text-slate-900 tabular-nums">
                 {formatRupiah(pendingNetPayable)}
               </span>
             </button>
 
-            {/* 2. Disetujui */}
             <button
               type="button"
               onClick={() => {
                 setModalFilterStatus('Disetujui');
                 setIsUnpaidModalOpen(true);
               }}
-              className="w-full flex items-center justify-between p-1.5 rounded-lg hover:bg-emerald-50/80 border border-transparent hover:border-emerald-200 text-left transition group cursor-pointer"
+              className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-slate-50 text-left transition-colors cursor-pointer"
               title="Klik untuk melihat data pengajuan yang Disetujui (Siap Bayar)"
             >
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span className="text-xs font-semibold text-slate-700 group-hover:text-emerald-900">
-                  Disetujui / Siap Bayar ({approvedRequests.length})
-                </span>
-              </div>
-              <span className="text-xs font-bold text-emerald-700 font-mono">
+              <span className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                Siap bayar ({approvedRequests.length})
+              </span>
+              <span className="text-xs font-medium text-slate-900 tabular-nums">
                 {formatRupiah(approvedNetPayable)}
               </span>
             </button>
@@ -483,33 +468,29 @@ export default function Dashboard({
         </div>
 
         {/* Card 3: Pajak PPh Terpotong */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition">
+        <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pajak PPh (Withholding)</span>
-            <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl">
-              <FileCheck2 className="w-5 h-5" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Pajak PPh (withholding)</span>
+            <FileCheck2 className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-slate-800">{formatRupiah(totalTaxAmount)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-              <span className="text-emerald-600 font-semibold">{formatRupiah(paidTax)} Disetor</span>
+          <div className="mt-4">
+            <h3 className="text-xl font-semibold text-slate-900 tabular-nums">{formatRupiah(totalTaxAmount)}</h3>
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+              <span className="text-emerald-700 font-medium">{formatRupiah(paidTax)}</span> telah disetor
             </p>
           </div>
         </div>
 
         {/* Card 4: PPh Belum Disetor (Due Tax) */}
-        <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition">
+        <div className="bg-white rounded-xl p-5 border border-slate-200 flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Kewajiban Setor Pajak</span>
-            <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
-              <AlertCircle className="w-5 h-5" />
-            </div>
+            <span className="text-xs font-medium text-slate-500">Kewajiban setor pajak</span>
+            <AlertCircle className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-amber-700">{formatRupiah(unpaidTax)}</h3>
-            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-amber-500" />
+          <div className="mt-4">
+            <h3 className="text-xl font-semibold text-slate-900 tabular-nums">{formatRupiah(unpaidTax)}</h3>
+            <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
               <span>Jatuh tempo tgl 15 bulan ini</span>
             </p>
           </div>
@@ -519,83 +500,84 @@ export default function Dashboard({
 
       {/* KPI Siklus Akuntansi Real-Time (dari Jurnal Aktual) */}
       {widgets.financialOverview !== false && (
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
-              <BarChart3 className="w-4 h-4" />
-            </div>
+      <div className="bg-white rounded-xl border border-slate-200">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <BarChart3 className="w-4 h-4 text-slate-500 shrink-0" />
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Kinerja Akuntansi Tahun Berjalan (YTD)</h3>
-              <p className="text-xs text-slate-500">Dihitung real-time dari {postedJournalCount} jurnal efektif · {draftJournalCount} draft · {pendingApprovalCount} menunggu persetujuan</p>
+              <h3 className="text-sm font-semibold text-slate-900">Kinerja Akuntansi Tahun Berjalan (YTD)</h3>
+              <p className="text-xs text-slate-500 tabular-nums">
+                {postedJournalCount} jurnal efektif · {draftJournalCount} draft · {pendingApprovalCount} menunggu persetujuan
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => onNavigate('financial-statements')}
-              className="text-xs px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold flex items-center gap-1 transition"
+              className="text-xs px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-medium transition-colors"
             >
-              <BarChart3 className="w-3.5 h-3.5" /> Laporan Keuangan
+              Laporan Keuangan
             </button>
             <button
               onClick={() => onNavigate('system-validation')}
-              className="text-xs px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 font-semibold flex items-center gap-1 transition"
+              className="text-xs px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 font-medium flex items-center gap-1.5 transition-colors"
             >
-              <ShieldCheck className="w-3.5 h-3.5" /> Validasi 10 Tes
+              <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+              Validasi 10 Tes
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4">
-          <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-100">
-            <div className="text-[11px] font-semibold text-blue-700 uppercase">Pendapatan (YTD)</div>
-            <div className="text-lg font-extrabold text-slate-900 mt-1">{formatRupiah(incomeStatement.totalRevenue)}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Gross Margin: {incomeStatement.grossProfitMargin.toFixed(1)}%</div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">Pendapatan (YTD)</div>
+            <div className="text-lg font-semibold text-slate-900 mt-1 tabular-nums">{formatRupiah(incomeStatement.totalRevenue)}</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">Gross margin {incomeStatement.grossProfitMargin.toFixed(1)}%</div>
           </div>
-          <div className={`p-3.5 rounded-xl border ${incomeStatement.isProfit ? 'bg-emerald-50/70 border-emerald-100' : 'bg-red-50/70 border-red-100'}`}>
-            <div className={`text-[11px] font-semibold uppercase ${incomeStatement.isProfit ? 'text-emerald-700' : 'text-red-700'}`}>
-              {incomeStatement.isProfit ? 'Laba Bersih (YTD)' : 'Rugi Bersih (YTD)'}
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">
+              {incomeStatement.isProfit ? 'Laba bersih (YTD)' : 'Rugi bersih (YTD)'}
             </div>
-            <div className={`text-lg font-extrabold mt-1 ${incomeStatement.isProfit ? 'text-emerald-800' : 'text-red-700'}`}>
+            <div className={`text-lg font-semibold mt-1 tabular-nums ${incomeStatement.isProfit ? 'text-emerald-700' : 'text-rose-700'}`}>
               {formatRupiah(incomeStatement.netProfit)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Net Margin: {incomeStatement.netProfitMargin.toFixed(1)}%</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">Net margin {incomeStatement.netProfitMargin.toFixed(1)}%</div>
           </div>
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-            <div className="text-[11px] font-semibold text-slate-600 uppercase">Total Aset (Neraca)</div>
-            <div className="text-lg font-extrabold text-slate-900 mt-1">{formatRupiah(balanceSheet.totalAssets)}</div>
-            <div className="text-[11px] text-slate-500 mt-0.5">Ekuitas: {formatRupiah(balanceSheet.totalEquity)}</div>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">Total aset (Neraca)</div>
+            <div className="text-lg font-semibold text-slate-900 mt-1 tabular-nums">{formatRupiah(balanceSheet.totalAssets)}</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">Ekuitas {formatRupiah(balanceSheet.totalEquity)}</div>
           </div>
-          <div className={`p-3.5 rounded-xl border ${trialBalance.isBalanced && balanceSheet.isBalanced ? 'bg-emerald-50/70 border-emerald-200' : 'bg-amber-50/70 border-amber-200'}`}>
-            <div className="text-[11px] font-semibold text-slate-600 uppercase">Status Keseimbangan</div>
-            <div className={`text-sm font-extrabold mt-1.5 flex items-center gap-1.5 ${trialBalance.isBalanced && balanceSheet.isBalanced ? 'text-emerald-700' : 'text-amber-700'}`}>
+          <div className="p-5">
+            <div className="text-xs font-medium text-slate-500">Status keseimbangan</div>
+            <div className={`text-sm font-semibold mt-2 flex items-center gap-1.5 ${trialBalance.isBalanced && balanceSheet.isBalanced ? 'text-emerald-700' : 'text-amber-700'}`}>
               {trialBalance.isBalanced && balanceSheet.isBalanced ? (
-                <><CheckCircle className="w-4 h-4" /> Seimbang (D = K)</>
+                <><CheckCircle className="w-4 h-4 shrink-0" /> Seimbang (D = K)</>
               ) : (
-                <><AlertTriangle className="w-4 h-4" /> Perlu Pengecekan</>
+                <><AlertTriangle className="w-4 h-4 shrink-0" /> Perlu pengecekan</>
               )}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1">Neraca Saldo: {formatRupiah(trialBalance.totalEndDebit)}</div>
+            <div className="text-xs text-slate-500 mt-1 tabular-nums">Neraca saldo {formatRupiah(trialBalance.totalEndDebit)}</div>
           </div>
         </div>
       </div>
       )}
 
-      {/* Main Grid: Breakdown Pajak & Recent Purchase Requests */}
+      {/* Main Grid: Recent Purchase Requests & Breakdown Pajak */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Recent Purchase Requisitions */}
         {widgets.recentTransactions !== false && (
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+        <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-800">Pengajuan Pembelian Terbaru</h3>
-              <p className="text-xs text-slate-500">Daftar pengadaan barang & jasa serta status pemotongan PPh</p>
+              <h3 className="text-sm font-semibold text-slate-900">Pengajuan Pembelian Terbaru</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Pengadaan barang & jasa beserta status pemotongan PPh</p>
             </div>
             <button
               onClick={() => onNavigate('purchases')}
-              className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold flex items-center gap-1"
+              className="text-xs text-emerald-700 hover:text-emerald-800 font-medium flex items-center gap-1"
             >
-              Lihat Semua ({purchaseRequests.length})
+              Lihat semua ({purchaseRequests.length})
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -603,42 +585,40 @@ export default function Dashboard({
           <div className="divide-y divide-slate-100 overflow-x-auto">
             {purchaseRequests.slice(0, 5).map((pr) => {
               const statusStyles = {
-                'Draft': 'bg-slate-100 text-slate-700',
-                'Menunggu Persetujuan': 'bg-amber-100 text-amber-800 border-amber-200',
-                'Disetujui': 'bg-emerald-100 text-emerald-800 border-emerald-200',
-        'Disetujui - Belum Dibayar': 'bg-emerald-100 text-emerald-800 border-emerald-200',
-        'Sebagian Dibayar': 'bg-sky-100 text-sky-800 border-sky-200',
-        'Dibayar Sebagian': 'bg-sky-100 text-sky-800 border-sky-200',
-                'Ditolak': 'bg-rose-100 text-rose-800',
-                'Lunas': 'bg-teal-100 text-teal-800'
+                'Draft': 'bg-slate-100 text-slate-700 border-slate-200',
+                'Menunggu Persetujuan': 'bg-amber-50 text-amber-800 border-amber-200',
+                'Disetujui': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                'Disetujui - Belum Dibayar': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+                'Sebagian Dibayar': 'bg-slate-100 text-slate-700 border-slate-200',
+                'Dibayar Sebagian': 'bg-slate-100 text-slate-700 border-slate-200',
+                'Ditolak': 'bg-rose-50 text-rose-700 border-rose-200',
+                'Lunas': 'bg-emerald-50 text-emerald-800 border-emerald-200'
               };
 
               return (
-                <div key={pr.id} className="py-3.5 flex items-center justify-between hover:bg-slate-50/60 px-2 rounded-xl transition">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-slate-900">{pr.requestNumber}</span>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${statusStyles[pr.status] || 'bg-slate-100 text-slate-600'}`}>
+                <div key={pr.id} className="py-4 flex items-start justify-between gap-4 hover:bg-slate-50/70 px-2 rounded-lg transition-colors">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-medium text-slate-900">{pr.requestNumber}</span>
+                      <span className={`text-[11px] px-2 py-0.5 rounded-md font-medium border ${statusStyles[pr.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                         {pr.status}
                       </span>
-                      <span className="text-xs text-slate-400">•</span>
                       <span className="text-xs text-slate-500">{formatDateIndo(pr.requestDate)}</span>
                     </div>
-                    <p className="text-xs font-semibold text-slate-800 line-clamp-1">{pr.title}</p>
-                    <div className="flex items-center gap-3 text-[11px] text-slate-500">
-                      <span>Vendor: <strong>{pr.vendorName}</strong></span>
+                    <p className="text-xs font-medium text-slate-800 line-clamp-1">{pr.title}</p>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                      <span>{pr.vendorName}</span>
                       {pr.pphType !== 'Non-PPh' && (
-                        <span className="bg-purple-50 text-purple-700 px-1.5 py-0.2 rounded font-medium border border-purple-200">
-                          Potong {pr.pphType} ({pr.pphRate}%): {formatRupiah(pr.pphAmount)}
+                        <span className="text-slate-600 tabular-nums">
+                          {pr.pphType} ({pr.pphRate}%): {formatRupiah(pr.pphAmount)}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <div className="text-xs text-slate-400">Total Bersih (Payable)</div>
-                    <div className="text-sm font-extrabold text-slate-900">{formatRupiah(pr.totalPayable)}</div>
-                    <div className="text-[10px] text-slate-500">DPP: {formatRupiah(pr.dpp)}</div>
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-semibold text-slate-900 tabular-nums">{formatRupiah(pr.totalPayable)}</div>
+                    <div className="text-xs text-slate-500 tabular-nums mt-0.5">DPP {formatRupiah(pr.dpp)}</div>
                   </div>
                 </div>
               );
@@ -647,108 +627,75 @@ export default function Dashboard({
         </div>
         )}
 
-        {/* Right Col: Rekapitulasi Pajak PPh 21/22/23/25/4(2) */}
-        {widgets.chartsAnalytics !== false && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-            <div>
-              <h3 className="text-sm font-bold text-slate-800">Komposisi Pajak PPh</h3>
-              <p className="text-xs text-slate-500">Withholding & Angsuran Masa Berjalan</p>
-            </div>
-            <button
-              onClick={() => onNavigate('taxes')}
-              className="text-xs text-emerald-600 hover:text-emerald-700 font-semibold"
-            >
-              Detail SPT
-            </button>
-          </div>
+        {/* Right Col: Rekapitulasi Pajak PPh 21/22/23/25/4(2) — Quiet bars + 1 accent */}
+        {widgets.chartsAnalytics !== false && (() => {
+          const pphRows = [
+            { key: 'PPh 21', label: 'PPh Pasal 21', desc: 'Gaji, upah & tenaga ahli', amount: taxByType['PPh 21'] },
+            { key: 'PPh 22', label: 'PPh Pasal 22', desc: 'Pengadaan barang & BUMN', amount: taxByType['PPh 22'] },
+            { key: 'PPh 23', label: 'PPh Pasal 23', desc: 'Jasa manajemen, teknik & sewa', amount: taxByType['PPh 23'] },
+            { key: 'PPh 25', label: 'PPh Pasal 25', desc: 'Angsuran PPh Badan bulanan', amount: taxByType['PPh 25'] },
+            { key: 'PPh 4(2)', label: 'PPh Final 4(2)', desc: 'Sewa gedung & konstruksi', amount: taxByType['PPh 4(2)'] }
+          ];
+          const maxTax = Math.max(...pphRows.map(r => r.amount), 1);
 
-          <div className="space-y-3">
-            {/* PPh 21 */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
+          return (
+            <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col justify-between gap-4">
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                  <span className="text-xs font-bold text-slate-800">PPh Pasal 21</span>
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">Komposisi Pajak PPh</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">Withholding & angsuran masa berjalan</p>
+                  </div>
+                  <button
+                    onClick={() => onNavigate('taxes')}
+                    className="text-xs text-emerald-700 hover:text-emerald-800 font-medium"
+                  >
+                    Detail SPT
+                  </button>
                 </div>
-                <span className="text-[10px] text-slate-500 ml-4">Gaji, Upah, & Tenaga Ahli</span>
-              </div>
-              <div className="text-right">
-                <span className="text-xs font-bold text-slate-900">{formatRupiah(taxByType['PPh 21'])}</span>
-              </div>
-            </div>
 
-            {/* PPh 22 */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                  <span className="text-xs font-bold text-slate-800">PPh Pasal 22</span>
+                <div className="mt-4 space-y-3">
+                  {pphRows.map((row) => {
+                    const isTop = row.amount > 0 && row.amount === maxTax;
+                    const widthPct = row.amount > 0 ? Math.max(4, Math.round((row.amount / maxTax) * 100)) : 0;
+                    return (
+                      <div key={row.key} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="text-xs font-medium text-slate-800">{row.label}</span>
+                            <span className="block text-[11px] text-slate-500 truncate">{row.desc}</span>
+                          </div>
+                          <span className="text-xs font-semibold text-slate-900 tabular-nums shrink-0">
+                            {formatRupiah(row.amount)}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${isTop ? 'bg-emerald-600' : 'bg-slate-400'}`}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-                <span className="text-[10px] text-slate-500 ml-4">Pengadaan Barang & BUMN</span>
               </div>
-              <div className="text-right">
-                <span className="text-xs font-bold text-slate-900">{formatRupiah(taxByType['PPh 22'])}</span>
-              </div>
-            </div>
 
-            {/* PPh 23 */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                  <span className="text-xs font-bold text-slate-800">PPh Pasal 23</span>
+              {/* Compliance Schedule */}
+              <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 text-xs text-slate-700">
+                <div className="font-semibold text-slate-900 flex items-center gap-2 mb-2">
+                  <Calendar className="w-4 h-4 text-slate-500" />
+                  Jadwal kepatuhan DJP
                 </div>
-                <span className="text-[10px] text-slate-500 ml-4">Jasa Manajemen, Teknik, Sewa</span>
-              </div>
-              <div className="text-right">
-                <span className="text-xs font-bold text-slate-900">{formatRupiah(taxByType['PPh 23'])}</span>
-              </div>
-            </div>
-
-            {/* PPh 25 */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
-                  <span className="text-xs font-bold text-slate-800">PPh Pasal 25</span>
-                </div>
-                <span className="text-[10px] text-slate-500 ml-4">Angsuran PPh Badan Bulanan</span>
-              </div>
-              <div className="text-right">
-                <span className="text-xs font-bold text-slate-900">{formatRupiah(taxByType['PPh 25'])}</span>
+                <ul className="space-y-1 text-slate-600 tabular-nums">
+                  <li className="flex justify-between"><span>Setor PPh 21/26</span><span className="font-medium text-slate-800">Tgl 10</span></li>
+                  <li className="flex justify-between"><span>Setor PPh 22, 23, 25, 4(2)</span><span className="font-medium text-slate-800">Tgl 15</span></li>
+                  <li className="flex justify-between"><span>Lapor SPT Masa Unifikasi</span><span className="font-medium text-slate-800">Tgl 20</span></li>
+                </ul>
               </div>
             </div>
-
-            {/* PPh 4(2) */}
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/60 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                  <span className="text-xs font-bold text-slate-800">PPh Final Pasal 4(2)</span>
-                </div>
-                <span className="text-[10px] text-slate-500 ml-4">Sewa Gedung & Jasa Konstruksi</span>
-              </div>
-              <div className="text-right">
-                <span className="text-xs font-bold text-slate-900">{formatRupiah(taxByType['PPh 4(2)'])}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Compliance Alert Box */}
-          <div className="p-3.5 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-900 space-y-1">
-            <div className="font-bold flex items-center gap-1.5">
-              <Calendar className="w-4 h-4 text-emerald-600" />
-              Jadwal Kepatuhan Pajak (DJP)
-            </div>
-            <p className="text-[11px] text-emerald-800 leading-relaxed">
-              • Tgl 10: Setor PPh 21/26<br />
-              • Tgl 15: Setor PPh 22, 23, 25, 4(2)<br />
-              • Tgl 20: Lapor SPT Masa Unifikasi PPh
-            </p>
-          </div>
-        </div>
-        )}
+          );
+        })()}
       </div>
 
       {/* Modal Detail Pengajuan Belum Terbayarkan */}

@@ -63,6 +63,7 @@ import {
   fetchEmployeeLoans,
   fetchPayrollRuns,
   fetchPayrollSettings,
+  fetchInvoiceTemplateSettingsFromSupabase,
   testSupabaseConnection 
 } from './lib/databaseService';
 
@@ -175,6 +176,7 @@ function MainAppContent() {
         fetchEmployeeLoans(),
         fetchPayrollRuns(),
         fetchPayrollSettings(),
+        fetchInvoiceTemplateSettingsFromSupabase(),
         testSupabaseConnection()
       ]);
 

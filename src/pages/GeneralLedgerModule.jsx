@@ -195,29 +195,29 @@ export default function GeneralLedgerModule({
       {/* Summary Cards */}
       {ledger && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Saldo Awal Periode</span>
-            <div className="text-lg font-extrabold text-slate-800 mt-1 font-mono">{formatRupiah(ledger.openingBalance)}</div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Normal: {selectedAccount.normalBalance}</p>
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500">Saldo awal periode</span>
+            <div className="text-lg font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(ledger.openingBalance)}</div>
+            <p className="text-xs text-slate-500 mt-1">Normal: {selectedAccount.normalBalance}</p>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1">
-              <ArrowUpRight className="w-3.5 h-3.5 text-blue-600" /> Mutasi Debit
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500 flex items-center gap-1">
+              <ArrowUpRight className="w-3.5 h-3.5 text-slate-400" /> Mutasi debit
             </span>
-            <div className="text-lg font-extrabold text-blue-700 mt-1 font-mono">{formatRupiah(ledger.totalPeriodDebit)}</div>
-            <p className="text-[10px] text-slate-400 mt-0.5">{ledger.rows.length} baris transaksi</p>
+            <div className="text-lg font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(ledger.totalPeriodDebit)}</div>
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">{ledger.rows.length} baris transaksi</p>
           </div>
-          <div className="bg-white p-4 rounded-xl border border-slate-200">
-            <span className="text-[11px] font-bold text-slate-500 uppercase flex items-center gap-1">
-              <ArrowDownRight className="w-3.5 h-3.5 text-emerald-600" /> Mutasi Kredit
+          <div className="bg-white p-5 rounded-xl border border-slate-200">
+            <span className="text-xs font-medium text-slate-500 flex items-center gap-1">
+              <ArrowDownRight className="w-3.5 h-3.5 text-slate-400" /> Mutasi kredit
             </span>
-            <div className="text-lg font-extrabold text-emerald-700 mt-1 font-mono">{formatRupiah(ledger.totalPeriodCredit)}</div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Periode {startDate} s/d {endDate}</p>
+            <div className="text-lg font-semibold text-slate-900 mt-2 tabular-nums">{formatRupiah(ledger.totalPeriodCredit)}</div>
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">{startDate} s/d {endDate}</p>
           </div>
-          <div className="bg-sky-50 p-4 rounded-xl border border-sky-200">
-            <span className="text-[11px] font-bold text-sky-800 uppercase">Saldo Akhir Akun</span>
-            <div className="text-lg font-extrabold text-sky-900 mt-1 font-mono">{formatRupiah(ledger.closingBalance)}</div>
-            <p className="text-[10px] text-sky-700 mt-0.5">{selectedAccount.code} • {selectedAccount.name}</p>
+          <div className="bg-emerald-50 p-5 rounded-xl border border-emerald-200">
+            <span className="text-xs font-medium text-emerald-800">Saldo akhir akun</span>
+            <div className="text-lg font-semibold text-emerald-900 mt-2 tabular-nums">{formatRupiah(ledger.closingBalance)}</div>
+            <p className="text-xs text-emerald-700 mt-1 truncate">{selectedAccount.code} · {selectedAccount.name}</p>
           </div>
         </div>
       )}

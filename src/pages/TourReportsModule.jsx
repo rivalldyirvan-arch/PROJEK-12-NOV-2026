@@ -40,17 +40,15 @@ export default function TourReportsModule({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-purple-50 text-purple-600 rounded-xl border border-purple-100">
-            <BarChart3 className="w-5 h-5" />
-          </div>
+          <BarChart3 className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-extrabold text-slate-800">
-              Laporan Profitabilitas & Manajerial Tour (Project Costing)
+            <h2 className="text-lg font-semibold text-slate-900">
+              Laporan Profitabilitas Tour
             </h2>
-            <p className="text-xs text-slate-500">
-              8 laporan otomatis berbasis Tour Code: Profitabilitas, Budget vs Actual, Margin per Seat, Vendor, dan Okupansi
+            <p className="text-xs text-slate-500 mt-0.5">
+              8 laporan berbasis Tour Code: profitabilitas, budget vs actual, margin per seat, vendor, dan okupansi
             </p>
           </div>
         </div>

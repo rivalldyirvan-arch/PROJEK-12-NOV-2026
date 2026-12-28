@@ -395,28 +395,19 @@ export default function EmployeePayrollModule({
   const postedRuns = useMemo(() => (payrollRuns || []).filter(r => r.status === 'Posted'), [payrollRuns]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="bg-white p-6 rounded-xl border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 text-indigo-700 rounded-xl">
-            <Users className="w-6 h-6" />
-          </div>
+          <Users className="w-5 h-5 text-slate-400 shrink-0" />
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Karyawan, BPJS, PPh 21 &amp; Penggajian</h2>
-            <p className="text-xs text-slate-500">
-              Terintegrasi otomatis: BPJS Terbaru • PPh 21 TER PP 58/2023 &amp; Pasal 17 • Pinjaman • Slip Gaji • Jurnal &amp; Pengajuan Pembelian
+            <h2 className="text-lg font-semibold text-slate-900">Karyawan, BPJS, PPh 21 &amp; Penggajian</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              BPJS, PPh 21 TER PP 58/2023 &amp; Pasal 17, pinjaman karyawan, slip gaji, dan jurnal payroll
             </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={handleOpenNewEmp}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Tambah Karyawan
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -430,15 +421,22 @@ export default function EmployeePayrollModule({
               });
               setIsLoanModalOpen(true);
             }}
-            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5"
+            className="h-9 px-3.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
           >
-            <CreditCard className="w-4 h-4" /> Cairkan Pinjaman
+            <CreditCard className="w-4 h-4 text-slate-500" /> Cairkan Pinjaman
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenNewEmp}
+            className="h-9 px-4 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" /> Tambah Karyawan
           </button>
         </div>
       </div>
 
       {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap gap-2 bg-white p-2 rounded-xl border border-slate-200">
+      <div className="flex flex-wrap gap-1 bg-white p-1.5 rounded-xl border border-slate-200">
         {[
           { id: 'employees', label: `Data Karyawan (${activeEmployees.length})`, icon: Users },
           { id: 'payroll', label: 'Proses Gaji & Slip Gaji', icon: Calculator },
@@ -453,8 +451,8 @@ export default function EmployeePayrollModule({
               key={t.id}
               type="button"
               onClick={() => setSubTab(t.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-                active ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'
+              className={`h-8 px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors tabular-nums ${
+                active ? 'bg-emerald-700 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
               <Icon className="w-3.5 h-3.5" />
@@ -466,10 +464,10 @@ export default function EmployeePayrollModule({
 
       {/* TAB 1: DATA KARYAWAN */}
       {subTab === 'employees' && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                 <tr>
                   <th className="py-3 px-4">Kode</th>
                   <th className="py-3 px-3">Nama &amp; Jabatan</th>

@@ -1613,32 +1613,28 @@ export default function PurchaseModule({
   const selectedVendor = vendorList.find(v => v.id === formData.vendorId) || (lastCreatedVendor && lastCreatedVendor.id === formData.vendorId ? lastCreatedVendor : null);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg">
-              <ShoppingCart className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">3. Modul Pembelian & Pengajuan (Purchase Request)</h2>
-              <p className="text-xs text-slate-500">Alur pengajuan pengadaan, persetujuan (approval), pemotongan pajak PPh, & cetak voucher PO</p>
-            </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-3">
+          <ShoppingCart className="w-5 h-5 text-slate-400 shrink-0" />
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">Pengajuan & Pembelian (Purchase Request)</h2>
+            <p className="text-xs text-slate-500 mt-0.5">Pengadaan, persetujuan, pemotongan PPh, dan cetak voucher PO</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             onClick={handleExportCSV}
-            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition flex items-center gap-1.5"
+            className="h-9 px-3 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg transition-colors flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-4 h-4 text-slate-500" />
             Ekspor CSV
           </button>
           <button
             onClick={handleOpenAdd}
-            className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm transition flex items-center gap-1.5"
+            className="h-9 px-4 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
             Buat Pengajuan Baru
@@ -1647,14 +1643,14 @@ export default function PurchaseModule({
       </div>
 
       {/* Filter and Status Tabs */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5">
           {STATUS_FILTERS.map((st) => (
             <button
               key={st}
               onClick={() => setSelectedStatus(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${selectedStatus === st
-                  ? 'bg-emerald-600 text-white'
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors ${selectedStatus === st
+                  ? 'bg-emerald-700 text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
             >
@@ -1663,24 +1659,24 @@ export default function PurchaseModule({
           ))}
         </div>
 
-        <div className="relative min-w-[280px]">
+        <div className="relative min-w-[260px]">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Cari no. pengajuan, vendor, judul..."
+            placeholder="Cari no. pengajuan, vendor, judul"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="w-full h-9 pl-9 pr-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
           />
         </div>
       </div>
 
       {/* Table of Purchase Requests */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 uppercase font-bold tracking-wider">
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-medium">
                 <th className="py-3 px-4">No. Pengajuan</th>
                 <th className="py-3 px-4">Tanggal</th>
                 <th className="py-3 px-4">Departemen / Pemohon</th>
@@ -1817,15 +1813,41 @@ export default function PurchaseModule({
                       <td className="py-3.5 px-4 text-left align-middle whitespace-nowrap">
                         <div className="flex items-center justify-start gap-1.5 flex-nowrap whitespace-nowrap py-1">
 
-                            {/* 1. EDIT */}
-                            <button
-                              onClick={() => handleOpenEdit(pr)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition shadow-xs"
-                              title="Edit Pengajuan"
-                            >
-                              <Edit3 className="w-3 h-3" />
-                              Edit
-                            </button>
+                            {/* 1. SETUJU, EDIT (kiri Tolak), TOLAK */}
+                            {pr.status === 'Menunggu Persetujuan' && hasPermission('approve_purchase') ? (
+                              <div className="flex items-center gap-1 flex-shrink-0">
+                                <button
+                                  onClick={() => handleUpdateStatus(pr, 'Disetujui')}
+                                  className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition flex-shrink-0"
+                                >✓ Setujui</button>
+                                <button
+                                  onClick={() => handleOpenEdit(pr)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition shadow-xs flex-shrink-0"
+                                  title="Edit Pengajuan"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  Edit
+                                </button>
+                                <button
+                                  onClick={() => handleUpdateStatus(pr, 'Ditolak')}
+                                  className="px-2.5 py-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition flex-shrink-0"
+                                >✕ Tolak</button>
+                              </div>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => handleOpenEdit(pr)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition shadow-xs"
+                                  title="Edit Pengajuan"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  Edit
+                                </button>
+                                {pr.status === 'Menunggu Persetujuan' && !hasPermission('approve_purchase') && (
+                                  <span className="text-[10px] text-slate-400 italic flex-shrink-0">Menunggu Review</span>
+                                )}
+                              </>
+                            )}
 
                             {/* 2. CETAK dropdown */}
                             <div className="relative">
@@ -1912,22 +1934,6 @@ export default function PurchaseModule({
                               Jurnal
                             </button>
 
-                          {/* Workflow actions (status-based, sejajar ke kanan) */}
-                          {pr.status === 'Menunggu Persetujuan' && hasPermission('approve_purchase') && (
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              <button
-                                onClick={() => handleUpdateStatus(pr, 'Disetujui')}
-                                className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition flex-shrink-0"
-                              >✓ Setujui</button>
-                              <button
-                                onClick={() => handleUpdateStatus(pr, 'Ditolak')}
-                                className="px-2.5 py-1.5 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 transition flex-shrink-0"
-                              >✕ Tolak</button>
-                            </div>
-                          )}
-                          {pr.status === 'Menunggu Persetujuan' && !hasPermission('approve_purchase') && (
-                            <span className="text-[10px] text-slate-400 italic flex-shrink-0">Menunggu Review</span>
-                          )}
                           {(pr.status === 'Disetujui' || pr.status === 'Disetujui - Belum Dibayar' || pr.status === 'Sebagian Dibayar' || pr.status === 'Dibayar Sebagian') && hasPermission('pay_purchase') && (
                             <button
                               type="button"

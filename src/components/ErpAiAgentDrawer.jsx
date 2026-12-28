@@ -24,6 +24,7 @@ import {
 } from '../lib/erpAiAgentService';
 import { savePurchaseRequest } from '../lib/databaseService';
 import { formatRupiah } from '../lib/taxRules';
+import { useAuth } from '../lib/authContext';
 
 const STORAGE_KEY_GEMINI = 'erp_ai_agent_gemini_key_v1';
 const STORAGE_KEY_BTN_POS = 'erp_ai_agent_btn_pos_v1';
@@ -222,6 +223,7 @@ export default function ErpAiAgentDrawer({
       return next;
     });
   };
+  const { getAccessToken } = useAuth();
   const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
   const [customApiKey, setCustomApiKey] = useState(() => {
     try {
@@ -255,13 +257,18 @@ export default function ErpAiAgentDrawer({
 
   useEffect(() => {
     if (!isOpen) return;
-    fetch('/api/ai-agent')
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (d?.configured) setServerGeminiConfigured(true);
+    getAccessToken().then((token) => {
+      if (!token) return;
+      fetch('/api/ai-agent', {
+        headers: { Authorization: `Bearer ${token}` }
       })
-      .catch(() => {});
-  }, [isOpen]);
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (d?.configured) setServerGeminiConfigured(true);
+        })
+        .catch(() => {});
+    });
+  }, [isOpen, getAccessToken]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -328,11 +335,12 @@ export default function ErpAiAgentDrawer({
 
       if (isGeminiActive) {
         try {
+          const token = await getAccessToken();
           const resp = await fetch('/api/ai-agent', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              ...(customApiKey.trim() ? { 'x-gemini-api-key': customApiKey.trim() } : {})
+              ...(token ? { Authorization: `Bearer ${token}` } : {})
             },
             body: JSON.stringify({
               mode: 'chat',
@@ -423,11 +431,12 @@ export default function ErpAiAgentDrawer({
 
       try {
         let extracted = null;
+        const token = await getAccessToken();
         const resp = await fetch('/api/ai-agent', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            ...(customApiKey.trim() ? { 'x-gemini-api-key': customApiKey.trim() } : {})
+            ...(token ? { Authorization: `Bearer ${token}` } : {})
           },
           body: JSON.stringify({
             mode: 'ocr_receipt',
