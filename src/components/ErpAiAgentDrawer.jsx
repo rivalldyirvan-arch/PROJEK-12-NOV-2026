@@ -26,11 +26,8 @@ import { savePurchaseRequest } from '../lib/databaseService';
 import { formatRupiah } from '../lib/taxRules';
 import { useAuth } from '../lib/authContext';
 
-const STORAGE_KEY_GEMINI = 'erp_ai_agent_gemini_key_v1';
 const STORAGE_KEY_BTN_POS = 'erp_ai_agent_btn_pos_v1';
 const STORAGE_KEY_WIN_POS = 'erp_ai_agent_win_pos_v1';
-const GEMINI_DIRECT_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
 function clampPos(x, y, elWidth, elHeight) {
   if (typeof window === 'undefined') return { x, y };
@@ -225,14 +222,6 @@ export default function ErpAiAgentDrawer({
   };
   const { getAccessToken } = useAuth();
   const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
-  const [customApiKey, setCustomApiKey] = useState(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY_GEMINI) || '';
-    } catch {
-      return '';
-    }
-  });
-  const [apiKeyDraft, setApiKeyDraft] = useState(customApiKey);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [savingDraftId, setSavingDraftId] = useState(null);
@@ -255,6 +244,15 @@ export default function ErpAiAgentDrawer({
   const endRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Hapus sisa customApiKey lama dari localStorage jika pernah tersimpan (Revisi #9)
+  useEffect(() => {
+    try {
+      localStorage.removeItem('erp_ai_agent_gemini_key_v1');
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     getAccessToken().then((token) => {
@@ -274,49 +272,7 @@ export default function ErpAiAgentDrawer({
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isOpen]);
 
-  const isGeminiActive = serverGeminiConfigured || Boolean(customApiKey.trim());
-
-  const handleSaveApiKey = (e) => {
-    e.preventDefault();
-    const trimmed = apiKeyDraft.trim();
-    setCustomApiKey(trimmed);
-    try {
-      if (trimmed) localStorage.setItem(STORAGE_KEY_GEMINI, trimmed);
-      else localStorage.removeItem(STORAGE_KEY_GEMINI);
-    } catch {
-      // ignore storage errors
-    }
-    setShowSettings(false);
-    showToast?.(
-      trimmed ? 'Gemini API Key tersimpan. Mode Gemini AI Pro aktif!' : 'API Key dihapus. Menggunakan Mode Smart ERP lokal.',
-      'success'
-    );
-  };
-
-  const callGeminiDirectChat = async (userText, snapshot, history) => {
-    const systemInstruction =
-      'Anda adalah AI Finance, Tax & Travel ERP Agent berbahasa Indonesia. ' +
-      'Jawab ringkas, profesional, berbasis poin, dan SELALU gunakan angka persis dari DATA ERP REAL-TIME berikut tanpa mengarang angka:\n' +
-      JSON.stringify(snapshot);
-    const resp = await fetch(`${GEMINI_DIRECT_ENDPOINT}?key=${encodeURIComponent(customApiKey.trim())}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemInstruction }] },
-        contents: [
-          ...history.slice(-6).map(h => ({
-            role: h.role === 'assistant' ? 'model' : 'user',
-            parts: [{ text: String(h.text || '') }]
-          })),
-          { role: 'user', parts: [{ text: userText }] }
-        ],
-        generationConfig: { temperature: 0.2, maxOutputTokens: 1024 }
-      })
-    });
-    const data = await resp.json();
-    if (!resp.ok) throw new Error(data?.error?.message || 'Gagal menghubungi Gemini API');
-    return data?.candidates?.[0]?.content?.parts?.map(p => p.text).filter(Boolean).join('\n') || '';
-  };
+  const isGeminiActive = serverGeminiConfigured;
 
   const handleSend = async (overrideText) => {
     const text = String(overrideText ?? input).trim();
@@ -329,9 +285,7 @@ export default function ErpAiAgentDrawer({
     setIsLoading(true);
 
     try {
-      // Selalu siapkan snapshot live & jawaban deterministik sebagai fallback + tombol aksi
       const localResult = answerWithLocalErpEngine(text, erpData);
-      const snapshot = buildErpLiveSnapshot(erpData);
 
       if (isGeminiActive) {
         try {
@@ -345,8 +299,7 @@ export default function ErpAiAgentDrawer({
             body: JSON.stringify({
               mode: 'chat',
               message: text,
-              history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text })),
-              erpSnapshot: snapshot
+              history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text }))
             })
           });
 
@@ -360,22 +313,6 @@ export default function ErpAiAgentDrawer({
                   role: 'assistant',
                   mode: 'gemini-pro',
                   text: data.text,
-                  actions: localResult.actions
-                }
-              ]);
-              return;
-            }
-          } else if (resp.status === 404 && customApiKey.trim()) {
-            // Vite dev localhost tidak menjalankan /api/* -> panggil Gemini langsung
-            const directText = await callGeminiDirectChat(text, snapshot, nextHistory);
-            if (directText) {
-              setMessages(prev => [
-                ...prev,
-                {
-                  id: `a-${Date.now()}`,
-                  role: 'assistant',
-                  mode: 'gemini-pro',
-                  text: directText,
                   actions: localResult.actions
                 }
               ]);
@@ -413,7 +350,18 @@ export default function ErpAiAgentDrawer({
     }
     if (!isGeminiActive) {
       setShowSettings(true);
-      showToast?.('Fitur OCR Foto Nota membutuhkan Gemini API Key (gratis di Google AI Studio).', 'info');
+      showToast?.('Fitur OCR Foto Nota membutuhkan GEMINI_API_KEY di server.', 'info');
+      return;
+    }
+
+    const consented = window.confirm(
+      'PERINGATAN PRIVASI (UU PDP):\n\n' +
+      'Fitur OCR akan mengirim gambar ini ke layanan AI server untuk ekstraksi nota pembelian.\n' +
+      'JANGAN unggah KTP, paspor, SIM, atau dokumen identitas pribadi lainnya.\n\n' +
+      'Apakah Anda memastikan gambar ini HANYA nota/invoice pembelian dan menyetujui pengiriman untuk OCR?'
+    );
+    if (!consented) {
+      showToast?.('Unggah OCR dibatalkan.', 'info');
       return;
     }
 
@@ -424,7 +372,7 @@ export default function ErpAiAgentDrawer({
       const userMsg = {
         id: `u-ocr-${Date.now()}`,
         role: 'user',
-        text: `📷 Memindai nota/invoice: **${file.name}**`
+        text: `Memindai nota/invoice: **${file.name}**`
       };
       setMessages(prev => [...prev, userMsg]);
       setIsLoading(true);
@@ -440,6 +388,7 @@ export default function ErpAiAgentDrawer({
           },
           body: JSON.stringify({
             mode: 'ocr_receipt',
+            ocrConsentConfirmed: true,
             imageBase64: base64,
             mimeType: file.type
           })
@@ -448,34 +397,9 @@ export default function ErpAiAgentDrawer({
         if (resp.ok) {
           const data = await resp.json();
           extracted = data.extracted;
-        } else if (resp.status === 404 && customApiKey.trim()) {
-          // Localhost direct Gemini Vision call
-          const ocrPrompt =
-            'Ekstrak data nota/invoice pembelian ini ke JSON SAJA tanpa markdown: ' +
-            '{"vendorName":"","invoiceNumber":"","invoiceDate":"YYYY-MM-DD","title":"","totalAmount":0,"items":[{"description":"","qty":1,"unitPrice":0,"ppnRate":0}],"notes":""}';
-          const gResp = await fetch(`${GEMINI_DIRECT_ENDPOINT}?key=${encodeURIComponent(customApiKey.trim())}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { text: ocrPrompt },
-                    { inline_data: { mime_type: file.type, data: base64 } }
-                  ]
-                }
-              ],
-              generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-            })
-          });
-          const gData = await gResp.json();
-          if (!gResp.ok) throw new Error(gData?.error?.message || 'Gagal OCR Gemini');
-          const rawText = gData?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-          extracted = JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
         } else {
           const errData = await resp.json().catch(() => ({}));
-          throw new Error(errData.error || 'Gagal memindai nota.');
+          throw new Error(errData.error || 'OCR membutuhkan GEMINI_API_KEY di server.');
         }
 
         const prDraft = buildDraftPrPayloadFromOcr(extracted, {
@@ -669,41 +593,23 @@ export default function ErpAiAgentDrawer({
 
           {!isCollapsed && (
             <>
-              {/* Optional Settings Panel */}
+              {/* Server-managed AI status panel (tanpa API key di browser) */}
               {showSettings && (
-                <form
-                  onSubmit={handleSaveApiKey}
-                  className="p-4 bg-indigo-50/70 border-b border-indigo-200 space-y-2.5 text-xs shrink-0"
-                >
-                  <div className="flex items-center gap-1.5 font-bold text-indigo-950">
-                    <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Konfigurasi Mode Gemini AI Pro (Chat Bebas &amp; OCR Foto Nota)</span>
+                <div className="p-4 bg-slate-50 border-b border-slate-200 space-y-2 text-xs shrink-0">
+                  <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                    <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Keamanan AI Agent (Dikelola Server)</span>
                   </div>
                   {serverGeminiConfigured ? (
                     <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px]">
-                      ✅ <strong>GEMINI_API_KEY</strong> sudah aktif di Vercel Environment Variables untuk seluruh tim.
+                      GEMINI_API_KEY aktif di server. Data dibaca lewat tool terotentikasi JWT &amp; disamarkan (tanpa PII).
                     </div>
                   ) : (
                     <p className="text-[11px] text-slate-600 leading-relaxed">
-                      Tanpa API Key, <strong>Mode Smart ERP Live</strong> tetap aktif 100% gratis. Untuk mengaktifkan analisis bebas &amp; <strong>OCR Foto Nota → Draft PR</strong>, masukkan Gemini API Key dari Google AI Studio di bawah ini (atau simpan sebagai <code className="px-1 bg-white rounded">GEMINI_API_KEY</code> di Vercel Env agar aktif untuk seluruh tim).
+                      Kunci API tidak disimpan di browser demi keamanan. Atur <code className="px-1 bg-white border border-slate-200 rounded">GEMINI_API_KEY</code> hanya di Environment Variables server.
                     </p>
                   )}
-                  <div className="flex gap-2">
-                    <input
-                      type="password"
-                      value={apiKeyDraft}
-                      onChange={e => setApiKeyDraft(e.target.value)}
-                      placeholder="AIzaSy... (opsional)"
-                      className="flex-1 px-3 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs font-mono"
-                    />
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold"
-                    >
-                      Simpan
-                    </button>
-                  </div>
-                </form>
+                </div>
               )}
 
               {/* Quick Prompt Chips */}
