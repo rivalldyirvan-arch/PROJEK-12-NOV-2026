@@ -5,6 +5,35 @@ import { INITIAL_ROLES } from './initialUsers';
 
 export const AuthContext = createContext(null);
 
+const IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 jam tidak ada aktivitas
+const LAST_ACTIVITY_KEY = 'erp_last_activity_ts';
+const LOGOUT_NOTICE_KEY = 'erp_logout_notice';
+
+const readLastActivity = () => {
+  try {
+    const val = Number(sessionStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+    return Number.isFinite(val) ? val : 0;
+  } catch {
+    return 0;
+  }
+};
+
+const writeLastActivity = (ts = Date.now()) => {
+  try {
+    sessionStorage.setItem(LAST_ACTIVITY_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+};
+
+const clearActivityState = () => {
+  try {
+    sessionStorage.removeItem(LAST_ACTIVITY_KEY);
+  } catch {
+    // ignore
+  }
+};
+
 /**
  * Autentikasi murni berbasis Supabase Auth (JWT server-side).
  * - TIDAK ada login plaintext.
@@ -91,7 +120,23 @@ export function AuthProvider({ children }) {
       .getSession()
       .then(async ({ data }) => {
         if (!isMounted) return;
-        await loadAuthorizedProfile(data?.session?.user || null);
+        const sessionUser = data?.session?.user || null;
+        if (sessionUser) {
+          const lastTs = readLastActivity();
+          if (lastTs > 0 && Date.now() - lastTs >= IDLE_TIMEOUT_MS) {
+            await supabase.auth.signOut();
+            clearActivityState();
+            try {
+              sessionStorage.setItem(LOGOUT_NOTICE_KEY, 'Sesi berakhir karena tidak ada aktivitas selama 2 jam. Silakan login kembali.');
+            } catch {
+              // ignore
+            }
+            setCurrentUser(null);
+            return;
+          }
+          writeLastActivity();
+        }
+        await loadAuthorizedProfile(sessionUser);
       })
       .catch(() => {
         if (isMounted) setCurrentUser(null);
@@ -141,16 +186,64 @@ export function AuthProvider({ children }) {
       };
     }
 
+    writeLastActivity();
+    try {
+      sessionStorage.removeItem(LOGOUT_NOTICE_KEY);
+    } catch {
+      // ignore
+    }
     return { success: true, user: profile };
   };
 
-  const logout = async () => {
+  const logout = useCallback(async (reason = '') => {
     const supabase = getSupabase();
     if (supabase) {
       await supabase.auth.signOut();
     }
+    clearActivityState();
+    if (reason) {
+      try {
+        sessionStorage.setItem(LOGOUT_NOTICE_KEY, reason);
+      } catch {
+        // ignore
+      }
+    }
     setCurrentUser(null);
-  };
+  }, []);
+
+  // Auto-logout setelah 2 jam tidak ada aktivitas (termasuk setelah komputer sleep)
+  useEffect(() => {
+    if (!currentUser) return undefined;
+
+    if (!readLastActivity()) writeLastActivity();
+
+    let lastRecorded = readLastActivity();
+    const recordActivity = () => {
+      const now = Date.now();
+      if (now - lastRecorded >= 15000) {
+        lastRecorded = now;
+        writeLastActivity(now);
+      }
+    };
+
+    const checkIdle = () => {
+      const lastTs = readLastActivity();
+      if (lastTs > 0 && Date.now() - lastTs >= IDLE_TIMEOUT_MS) {
+        logout('Sesi berakhir karena tidak ada aktivitas selama 2 jam. Silakan login kembali.');
+      }
+    };
+
+    const events = ['mousedown', 'keydown', 'scroll', 'touchstart', 'mousemove'];
+    events.forEach((ev) => window.addEventListener(ev, recordActivity, { passive: true }));
+    document.addEventListener('visibilitychange', checkIdle);
+    const intervalId = window.setInterval(checkIdle, 30000);
+
+    return () => {
+      events.forEach((ev) => window.removeEventListener(ev, recordActivity));
+      document.removeEventListener('visibilitychange', checkIdle);
+      window.clearInterval(intervalId);
+    };
+  }, [currentUser, logout]);
 
   const getAccessToken = async () => {
     const supabase = getSupabase();

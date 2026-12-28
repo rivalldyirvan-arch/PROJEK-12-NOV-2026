@@ -31,7 +31,8 @@ export const getSupabase = () => {
       clientInstance = createClient(url, key, {
         auth: {
           persistSession: true,
-          autoRefreshToken: true
+          autoRefreshToken: true,
+          storage: typeof window !== 'undefined' ? window.sessionStorage : undefined
         }
       });
       currentUrl = url;
