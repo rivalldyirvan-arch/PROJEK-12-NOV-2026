@@ -890,8 +890,20 @@ export default function SalesModule({
                         <div className="flex items-center justify-center gap-1.5 flex-wrap">
                           {inv.status === 'Draft' && (
                             <button
-                              onClick={() => saveSalesInvoice(inv, { postNow: true, currentUser, coaList, mappings: coaMappings }).then(() => onRefresh())}
-                              className="px-2.5 py-1 text-[10px] font-bold bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+                              disabled={isSubmitting}
+                              onClick={async () => {
+                                setIsSubmitting(true);
+                                try {
+                                  await saveSalesInvoice(inv, { postNow: true, currentUser, coaList, mappings: coaMappings });
+                                  showToast?.(`Faktur ${inv.invoiceNumber} berhasil diposting ke Jurnal Umum.`);
+                                  await onRefresh?.();
+                                } catch (err) {
+                                  showToast?.(err?.message || 'Gagal memposting faktur ke jurnal.', 'error');
+                                } finally {
+                                  setIsSubmitting(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 text-[10px] font-bold bg-indigo-600 text-white rounded-md hover:bg-indigo-700 disabled:opacity-50"
                             >
                               Posting Jurnal
                             </button>
