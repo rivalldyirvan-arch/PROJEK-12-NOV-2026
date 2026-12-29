@@ -18,7 +18,7 @@ import {
   redactPiiInText
 } from './_lib/aiAgentTools.js';
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const RATE_LIMIT_WINDOW_MS = 60 * 1000;
