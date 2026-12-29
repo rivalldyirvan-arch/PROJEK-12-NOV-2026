@@ -68,8 +68,8 @@ BEGIN
         RAISE EXCEPTION 'Aksi draf tidak didukung pada Tahap 2: %', p_action_type;
     END IF;
 
-    IF NOT public.has_permission('create_pr') THEN
-        RAISE EXCEPTION 'Forbidden: role Anda tidak memiliki izin create_pr untuk membuat Draft PR.';
+    IF NOT public.has_permission('create_purchase') THEN
+        RAISE EXCEPTION 'Forbidden: role Anda tidak memiliki izin create_purchase untuk membuat Draft PR.';
     END IF;
 
     v_vendor := COALESCE(NULLIF(TRIM(p_payload->>'vendorName'), ''), NULLIF(TRIM(p_payload->>'vendor_name'), ''));
@@ -186,8 +186,8 @@ BEGIN
     END IF;
 
     -- Cek ulang permission saat eksekusi (bila role user sudah dicabut sejak draf dibuat)
-    IF NOT public.has_permission('create_pr') THEN
-        RAISE EXCEPTION 'Forbidden: izin create_pr Anda sudah tidak aktif.';
+    IF NOT public.has_permission('create_purchase') THEN
+        RAISE EXCEPTION 'Forbidden: izin create_purchase Anda sudah tidak aktif.';
     END IF;
 
     v_req_date := COALESCE(
@@ -326,3 +326,4 @@ REVOKE ALL ON FUNCTION public.cancel_ai_agent_draft(TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_ai_agent_draft(TEXT, JSONB, TEXT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.confirm_ai_agent_draft(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cancel_ai_agent_draft(TEXT) TO authenticated;
+

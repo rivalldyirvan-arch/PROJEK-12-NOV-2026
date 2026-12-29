@@ -57,7 +57,7 @@ function createMockRes() {
 }
 
 describe('AI Agent Tahap 2 — draft_purchase_request & ai-agent-confirm', () => {
-  test('1. Role tanpa create_pr ditolak (403) pada draft_purchase_request', async () => {
+  test('1. Role tanpa create_purchase ditolak (403) pada draft_purchase_request', async () => {
     const sb = createMockSupabase({ permissions: ['view_finance'] });
     await assert.rejects(
       () => executeAiAgentTool({
@@ -72,7 +72,7 @@ describe('AI Agent Tahap 2 — draft_purchase_request & ai-agent-confirm', () =>
   });
 
   test('2. Parameter kurang mengembalikan needs_clarification (tidak menebak & tidak memanggil RPC)', async () => {
-    const sb = createMockSupabase({ permissions: ['create_pr'] });
+    const sb = createMockSupabase({ permissions: ['create_purchase'] });
     const res = await executeAiAgentTool({
       supabase: sb,
       authUserId: 'user-1',
@@ -85,7 +85,7 @@ describe('AI Agent Tahap 2 — draft_purchase_request & ai-agent-confirm', () =>
 
   test('3. Input valid memanggil create_ai_agent_draft (tidak menulis purchase_requests langsung) + audit', async () => {
     const sb = createMockSupabase({
-      permissions: ['create_pr'],
+      permissions: ['create_purchase'],
       draftRpcResult: {
         id: 'aid-123',
         actionType: 'draft_purchase_request',
@@ -133,3 +133,4 @@ describe('AI Agent Tahap 2 — draft_purchase_request & ai-agent-confirm', () =>
     assert.match(sql, /REVOKE ALL ON FUNCTION public\.confirm_ai_agent_draft\(TEXT\) FROM PUBLIC, anon/i);
   });
 });
+

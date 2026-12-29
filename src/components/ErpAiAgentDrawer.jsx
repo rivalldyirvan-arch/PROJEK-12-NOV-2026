@@ -53,7 +53,7 @@ const QUICK_PROMPTS = [
 ];
 
 function renderInline(line, keyPrefix = '') {
-  const parts = String(line || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = String(line || '').split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
   return parts.map((part, pIdx) => {
     const key = `${keyPrefix}-${pIdx}`;
     if (part.startsWith('**') && part.endsWith('**')) {
@@ -61,6 +61,13 @@ function renderInline(line, keyPrefix = '') {
         <strong key={key} className="font-semibold text-slate-900">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={key} className="italic text-slate-700">
+          {part.slice(1, -1)}
+        </em>
       );
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {

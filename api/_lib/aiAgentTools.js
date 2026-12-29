@@ -119,7 +119,7 @@ export const TOOL_REGISTRY = {
   },
   draft_purchase_request: {
     name: 'draft_purchase_request',
-    requiredAnyPermissions: ['create_pr'],
+    requiredAnyPermissions: ['create_purchase'],
     description:
       'Membuat DRAF Pengajuan Pembelian (PR) sementara yang menunggu konfirmasi eksplisit pengguna (tidak langsung menyimpan ke purchase_requests dan tidak auto-approve). Wajib menanyakan user jika vendor, judul, atau nominal belum jelas.'
   }
