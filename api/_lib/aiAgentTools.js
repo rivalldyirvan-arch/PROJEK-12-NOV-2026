@@ -110,6 +110,12 @@ export const TOOL_REGISTRY = {
     requiredAnyPermissions: ['manage_sales', 'view_finance'],
     description:
       'Menghitung laporan umur piutang (AR Aging: belum jatuh tempo, 1-30, 31-60, 61-90, >90 hari) menggunakan buildAgingReport terhadap seluruh invoice aktif per tanggal Asia/Jakarta.'
+  },
+  audit_data: {
+    name: 'audit_data',
+    requiredAnyPermissions: ['view_audit', 'view_finance'],
+    description:
+      'Audit baca-saja (tidak mengubah data): (1) invoice ganda (nomor sama = error; customer+nominal+tanggal sama = diduga ganda), (2) jurnal Posted tidak seimbang, (3) harga jual di bawah HPP tertaut (harga katalog hanya peringatan), (4) tanggal tidak logis (due_date < invoice_date; tanggal keberangkatan jauh di depan adalah normal).'
   }
 };
 
@@ -150,6 +156,17 @@ export const GEMINI_TOOL_DECLARATIONS = [
           properties: {
             asOfDate: { type: 'STRING', description: 'Tanggal posisi aging YYYY-MM-DD (default hari ini Asia/Jakarta)' },
             customerName: { type: 'STRING', description: 'Kata kunci nama pelanggan (opsional)' }
+          }
+        }
+      },
+      {
+        name: 'audit_data',
+        description: TOOL_REGISTRY.audit_data.description,
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            startDate: { type: 'STRING', description: 'Tanggal awal audit opsional YYYY-MM-DD' },
+            endDate: { type: 'STRING', description: 'Tanggal akhir audit opsional YYYY-MM-DD' }
           }
         }
       }
@@ -476,6 +493,164 @@ export async function executeAiAgentTool({
           bucket: r.bucket,
           remaining: r.remaining
         }))
+    };
+  } else if (toolName === 'audit_data') {
+    const [invoices, purchases, journals, journalLines, products] = await Promise.all([
+      fetchAllRows(
+        supabase,
+        'sales_invoices',
+        'id, invoice_number, invoice_date, due_date, customer_name, dpp, total_amount, status, items',
+        { dateColumn: 'invoice_date', startDate: args.startDate, endDate: args.endDate }
+      ),
+      fetchAllRows(
+        supabase,
+        'purchase_requests',
+        'id, request_number, request_date, dpp, subtotal, status, items'
+      ),
+      fetchAllRows(
+        supabase,
+        'journal_entries',
+        'id, entry_number, entry_date, status',
+        { dateColumn: 'entry_date', startDate: args.startDate, endDate: args.endDate }
+      ),
+      fetchAllRows(
+        supabase,
+        'journal_lines',
+        'journal_entry_id, debit, credit'
+      ),
+      fetchAllRows(
+        supabase,
+        'products',
+        'id, code, name, purchase_price'
+      )
+    ]);
+
+    const activeInvoices = invoices.filter((i) => !EXCLUDED_SALES_STATUSES.has(String(i.status || '')));
+    const activePurchases = purchases.filter((p) => !EXCLUDED_PURCHASE_STATUSES.has(String(p.status || '')));
+
+    const errors = [];
+    const warnings = [];
+
+    // 1. Invoice ganda: nomor sama = ERROR; customer + nominal + tanggal sama = "diduga ganda" (WARNING)
+    const invNoMap = new Map();
+    const invComboMap = new Map();
+    for (const inv of activeInvoices) {
+      const noKey = String(inv.invoice_number || '').trim().toUpperCase();
+      if (noKey) {
+        const list = invNoMap.get(noKey) || [];
+        list.push(inv.id);
+        invNoMap.set(noKey, list);
+      }
+      const comboKey = `${String(inv.customer_name || '').trim().toLowerCase()}|${Math.round(Number(inv.total_amount || 0))}|${String(inv.invoice_date || '')}`;
+      const cList = invComboMap.get(comboKey) || [];
+      cList.push(sanitizeUntrustedText(inv.invoice_number, 50));
+      invComboMap.set(comboKey, cList);
+    }
+    for (const [noKey, ids] of invNoMap.entries()) {
+      if (ids.length > 1) {
+        errors.push({
+          type: 'duplicate_invoice_number',
+          severity: 'error',
+          message: `Nomor faktur ganda terdeteksi: ${sanitizeUntrustedText(noKey, 50)} (${ids.length} dokumen).`
+        });
+      }
+    }
+    for (const [comboKey, nos] of invComboMap.entries()) {
+      if (nos.length > 1) {
+        const [, amt, dt] = comboKey.split('|');
+        warnings.push({
+          type: 'suspected_duplicate_invoice',
+          severity: 'warning',
+          label: 'diduga ganda',
+          message: `Diduga ganda: ${nos.join(', ')} (tanggal ${dt}, nominal Rp ${Number(amt).toLocaleString('id-ID')}).`
+        });
+      }
+    }
+
+    // 2. Jurnal Posted tidak seimbang
+    const linesByJe = new Map();
+    for (const jl of journalLines) {
+      const cur = linesByJe.get(jl.journal_entry_id) || { d: 0, c: 0 };
+      cur.d += Number(jl.debit || 0);
+      cur.c += Number(jl.credit || 0);
+      linesByJe.set(jl.journal_entry_id, cur);
+    }
+    for (const je of journals) {
+      if (String(je.status || '') !== 'Posted') continue;
+      const tot = linesByJe.get(je.id) || { d: 0, c: 0 };
+      if (Math.abs(tot.d - tot.c) > 0.01) {
+        errors.push({
+          type: 'unbalanced_journal',
+          severity: 'error',
+          message: `Jurnal tidak seimbang: ${sanitizeUntrustedText(je.entry_number, 50)} (Debit ${Math.round(tot.d)} != Kredit ${Math.round(tot.c)}).`
+        });
+      }
+    }
+
+    // 3. Harga jual di bawah modal (HPP tertaut = ERROR; harga katalog = WARNING)
+    const linkedHppByInvoiceId = new Map();
+    for (const pr of activePurchases) {
+      const items = Array.isArray(pr.items) ? pr.items : [];
+      for (const it of items) {
+        const linkedInvId = it.linkedSalesInvoiceId || it.linked_sales_invoice_id;
+        if (!linkedInvId) continue;
+        const lineHpp = Number(it.amount ?? it.dpp ?? (Number(it.qty || 1) * Number(it.unitPrice || it.price || 0)));
+        linkedHppByInvoiceId.set(linkedInvId, (linkedHppByInvoiceId.get(linkedInvId) || 0) + lineHpp);
+      }
+    }
+    const catalogCostByCode = new Map(products.map((p) => [String(p.code || '').toUpperCase(), Number(p.purchase_price || 0)]));
+
+    for (const inv of activeInvoices) {
+      const rev = Number(inv.dpp || inv.total_amount || 0);
+      const linkedHpp = linkedHppByInvoiceId.get(inv.id) || 0;
+      if (linkedHpp > 0 && rev < linkedHpp) {
+        errors.push({
+          type: 'below_linked_hpp',
+          severity: 'error',
+          message: `Invoice ${sanitizeUntrustedText(inv.invoice_number, 50)} dijual di bawah HPP tertaut (DPP ${Math.round(rev)} < HPP ${Math.round(linkedHpp)}).`
+        });
+      }
+
+      const invItems = Array.isArray(inv.items) ? inv.items : [];
+      for (const it of invItems) {
+        const code = String(it.productCode || it.code || '').toUpperCase();
+        const catCost = catalogCostByCode.get(code) || 0;
+        const sellUnit = Number(it.unitPrice ?? it.price ?? 0);
+        if (catCost > 0 && sellUnit > 0 && sellUnit < catCost) {
+          warnings.push({
+            type: 'below_catalog_cost',
+            severity: 'warning',
+            message: `Peringatan katalog: item ${sanitizeUntrustedText(code, 30)} pada ${sanitizeUntrustedText(inv.invoice_number, 50)} dijual di bawah harga katalog (${Math.round(sellUnit)} < ${Math.round(catCost)}).`
+          });
+        }
+      }
+    }
+
+    // 4. Tanggal tidak logis (due_date < invoice_date; tanggal keberangkatan jauh di depan adalah NORMAL)
+    for (const inv of activeInvoices) {
+      if (inv.due_date && inv.invoice_date && inv.due_date < inv.invoice_date) {
+        errors.push({
+          type: 'illogical_date',
+          severity: 'error',
+          message: `Tanggal jatuh tempo (${inv.due_date}) lebih awal dari tanggal invoice (${inv.invoice_date}) pada ${sanitizeUntrustedText(inv.invoice_number, 50)}.`
+        });
+      }
+    }
+
+    rowCount = errors.length + warnings.length;
+    result = {
+      status: 'ok',
+      readOnly: true,
+      timezone: TIMEZONE_WIB,
+      asOfDate: getJakartaToday(now),
+      summary: {
+        invoicesChecked: activeInvoices.length,
+        journalsChecked: journals.filter((j) => j.status === 'Posted').length,
+        errorCount: errors.length,
+        warningCount: warnings.length
+      },
+      errors: errors.slice(0, 50),
+      warnings: warnings.slice(0, 50)
     };
   }
 

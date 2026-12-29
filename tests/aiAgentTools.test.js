@@ -178,7 +178,7 @@ describe('AI Agent Tahap 1 — Tool Baca, RBAC app_roles, Masking PII, Audit Fai
   });
 
   it('7. Function calling deklarasi terbatas & MAX_TOOL_CALLS_PER_REQUEST aktif', async () => {
-    assert.equal(GEMINI_TOOL_DECLARATIONS[0].functionDeclarations.length, 3);
+    assert.equal(GEMINI_TOOL_DECLARATIONS[0].functionDeclarations.length, 4);
     assert.equal(MAX_TOOL_CALLS_PER_REQUEST, 4);
     const sb = createMockSupabase({ permissions: ['view_finance'] });
     await assert.rejects(
@@ -227,6 +227,45 @@ describe('AI Agent Tahap 1 — Tool Baca, RBAC app_roles, Masking PII, Audit Fai
     assert.ok(masked.includes('[NPWP_MASKED]'));
     assert.ok(masked.includes('[PASSPORT_MASKED]'));
     assert.ok(masked.includes('[DOB_MASKED]'));
+  });
+
+  it('10. audit_data (read-only): invoice ganda vs diduga ganda, jurnal timpang, HPP tertaut vs katalog, & tanggal tidak logis', async () => {
+    const sb = createMockSupabase({
+      permissions: ['view_audit'],
+      rowsByTable: {
+        sales_invoices: [
+          { id: 'i1', invoice_number: 'INV-DUP', invoice_date: '2026-12-01', due_date: '2026-12-08', customer_name: 'PT Sama', dpp: 1000000, total_amount: 1000000, status: 'Belum Dibayar', items: [] },
+          { id: 'i2', invoice_number: 'INV-DUP', invoice_date: '2026-12-01', due_date: '2026-12-08', customer_name: 'PT Sama', dpp: 1000000, total_amount: 1000000, status: 'Belum Dibayar', items: [] },
+          { id: 'i3', invoice_number: 'INV-LOSS', invoice_date: '2026-12-10', due_date: '2026-12-05', customer_name: 'PT Rugi', dpp: 800000, total_amount: 800000, status: 'Belum Dibayar', items: [{ productCode: 'PRD-1', unitPrice: 800000 }] }
+        ],
+        purchase_requests: [
+          { id: 'p1', request_number: 'PR-1', status: 'Disetujui - Belum Dibayar', items: [{ linkedSalesInvoiceId: 'i3', amount: 1200000 }] }
+        ],
+        journal_entries: [
+          { id: 'j1', entry_number: 'JU-TIMPANG', entry_date: '2026-12-10', status: 'Posted' }
+        ],
+        journal_lines: [
+          { journal_entry_id: 'j1', debit: 1000000, credit: 0 },
+          { journal_entry_id: 'j1', debit: 0, credit: 900000 }
+        ],
+        products: [
+          { id: 'pr1', code: 'PRD-1', name: 'Paket', purchase_price: 950000 }
+        ]
+      }
+    });
+
+    const res = await executeAiAgentTool({ supabase: sb, authUserId: 'u1', toolName: 'audit_data' });
+    assert.equal(res.status, 'ok');
+    assert.equal(res.readOnly, true);
+
+    const errTypes = res.errors.map((e) => e.type);
+    const warnTypes = res.warnings.map((w) => w.type);
+    assert.ok(errTypes.includes('duplicate_invoice_number'));
+    assert.ok(errTypes.includes('unbalanced_journal'));
+    assert.ok(errTypes.includes('below_linked_hpp'));
+    assert.ok(errTypes.includes('illogical_date'));
+    assert.ok(warnTypes.includes('suspected_duplicate_invoice'));
+    assert.ok(warnTypes.includes('below_catalog_cost'));
   });
 });
 
