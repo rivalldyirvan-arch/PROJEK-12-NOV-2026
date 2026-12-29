@@ -22,6 +22,7 @@ import {
   voidSalesInvoice
 } from '../lib/databaseService';
 import { useAuth } from '../lib/authContext';
+import { getSupabase } from '../lib/supabase';
 import SearchableSelect from '../components/SearchableSelect';
 import ProductQuickAddModal from '../components/ProductQuickAddModal';
 import SalesInvoicePrintModal from '../components/SalesInvoicePrintModal';
@@ -269,11 +270,12 @@ export default function SalesModule({
     };
   };
 
-  const handleOpenCreateInvoice = () => {
+  const handleOpenCreateInvoice = async () => {
     setEditingInvoice(null);
     const tpl = loadInvoiceTemplateSettings();
+    const initialNo = getNextInvoiceNumber(today);
     setInvForm({
-      invoiceNumber: getNextInvoiceNumber(today),
+      invoiceNumber: initialNo,
       invoiceDate: today,
       dueDate: today,
       customerId: '',
@@ -292,6 +294,36 @@ export default function SalesModule({
       items: [createEmptySalesItem()]
     });
     setIsInvoiceModalOpen(true);
+
+    // Cek langsung ke database Supabase (sales_invoices + journal_entries) agar
+    // nomor faktur otomatis tidak pernah bentrok dengan faktur terhapus atau jurnal yang sudah ada.
+    const supabase = getSupabase();
+    if (!supabase) return;
+    try {
+      const ym = String(today).slice(0, 7).replace('-', '');
+      const prefix = `INV-${ym}-`;
+      let maxSeq = 0;
+      const scanRef = (val) => {
+        const s = String(val || '').trim();
+        if (!s.toUpperCase().startsWith(prefix)) return;
+        const tail = s.slice(prefix.length);
+        if (/^\d+$/.test(tail)) {
+          const n = parseInt(tail, 10);
+          if (n > maxSeq) maxSeq = n;
+        }
+      };
+      salesInvoices.forEach((inv) => scanRef(inv.invoiceNumber));
+      const [siRes, jeRes] = await Promise.all([
+        supabase.from('sales_invoices').select('invoice_number').ilike('invoice_number', `${prefix}%`),
+        supabase.from('journal_entries').select('reference_no').ilike('reference_no', `${prefix}%`)
+      ]);
+      (siRes?.data || []).forEach((r) => scanRef(r.invoice_number));
+      (jeRes?.data || []).forEach((r) => scanRef(r.reference_no));
+      const nextNo = `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+      setInvForm((prev) => (prev.invoiceNumber === initialNo ? { ...prev, invoiceNumber: nextNo } : prev));
+    } catch {
+      // Abaikan error jaringan; tetap pakai nomor lokal sementara
+    }
   };
 
   const handleOpenEditInvoice = (inv) => {
