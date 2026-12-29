@@ -73,6 +73,8 @@ export default function SalesModule({
   const [voidModalInvoice, setVoidModalInvoice] = useState(null);
   const [voidReason, setVoidReason] = useState('');
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
+  const [customerInputMode, setCustomerInputMode] = useState('master'); // 'master' | 'manual'
+  const [saveManualCustomer, setSaveManualCustomer] = useState(false);
   const [payModalInvoice, setPayModalInvoice] = useState(null);
   const [createPaymentInvoice, setCreatePaymentInvoice] = useState(null);
   const [createPaymentBatch, setCreatePaymentBatch] = useState(null); // { invoices, notes }
@@ -272,6 +274,8 @@ export default function SalesModule({
 
   const handleOpenCreateInvoice = async () => {
     setEditingInvoice(null);
+    setCustomerInputMode(customers.length > 0 ? 'master' : 'manual');
+    setSaveManualCustomer(false);
     const tpl = loadInvoiceTemplateSettings();
     const initialNo = getNextInvoiceNumber(today);
     setInvForm({
@@ -328,6 +332,8 @@ export default function SalesModule({
 
   const handleOpenEditInvoice = (inv) => {
     setEditingInvoice(inv);
+    setCustomerInputMode(inv.customerId && customers.length > 0 ? 'master' : 'manual');
+    setSaveManualCustomer(false);
     const normalizedItems = Array.isArray(inv.items) && inv.items.length > 0
       ? inv.items.map((it, idx) => {
           const qty = Number(it.qty || 1);
@@ -495,11 +501,31 @@ export default function SalesModule({
     setIsSubmitting(true);
     try {
       const isPostedEdit = editingInvoice && editingInvoice.status !== 'Draft';
-      const custObj = customers.find(c => c.id === invForm.customerId || c.name === invForm.customerName);
+      let resolvedCustomerId = invForm.customerId || '';
+      const trimmedCustomerName = invForm.customerName.trim();
+      let custObj = customers.find(c => c.id === resolvedCustomerId || c.name === trimmedCustomerName);
+
+      // Jika input manual + centang "Simpan ke Master Pelanggan", simpan otomatis dulu
+      if (customerInputMode === 'manual' && saveManualCustomer && trimmedCustomerName && !custObj) {
+        const newCust = await saveCustomer({
+          code: `CUST-${String(customers.length + 1).padStart(3, '0')}`,
+          name: trimmedCustomerName,
+          address: invForm.billingAddress || '',
+          npwp: '',
+          phone: '',
+          email: ''
+        });
+        if (newCust) {
+          custObj = newCust;
+          resolvedCustomerId = newCust.id || resolvedCustomerId;
+        }
+      }
       const baseData = editingInvoice
         ? {
             ...editingInvoice,
             ...invForm,
+            customerId: resolvedCustomerId,
+            customerName: trimmedCustomerName,
             subtotal: Number(invForm.subtotal),
             discount: Number(invForm.discount),
             ppnRate: Number(invForm.ppnRate),
@@ -510,7 +536,15 @@ export default function SalesModule({
             salesAccountCode: invForm.salesAccountCode,
             items: invForm.items
           }
-        : { ...invForm, includeServiceFee: Boolean(invForm.includeServiceFee), dpp: invDpp, ppnAmount: invPpn, totalAmount: invTotal };
+        : {
+            ...invForm,
+            customerId: resolvedCustomerId,
+            customerName: trimmedCustomerName,
+            includeServiceFee: Boolean(invForm.includeServiceFee),
+            dpp: invDpp,
+            ppnAmount: invPpn,
+            totalAmount: invTotal
+          };
 
       const payload = {
         ...baseData,
@@ -1035,19 +1069,64 @@ export default function SalesModule({
                 </div>
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Pelanggan *</label>
-                {customers.length > 0 ? (
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block font-bold text-slate-700">Pelanggan *</label>
+                  {customers.length > 0 && (
+                    <div className="inline-flex rounded-md border border-slate-200 bg-slate-100 p-0.5 text-[10px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setCustomerInputMode('master')}
+                        className={`px-2 py-0.5 rounded transition-colors ${customerInputMode === 'master' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        Dari Master
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomerInputMode('manual');
+                          setInvForm((prev) => ({ ...prev, customerId: '' }));
+                        }}
+                        className={`px-2 py-0.5 rounded transition-colors ${customerInputMode === 'manual' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        Manual
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {customers.length > 0 && customerInputMode === 'master' ? (
                   <SearchableSelect
                     options={customers.map(c => ({ value: c.id, label: `${c.code} - ${c.name}` }))}
                     value={invForm.customerId}
                     onChange={(val) => {
                       const c = customers.find(x => x.id === val);
-                      setInvForm({ ...invForm, customerId: val, customerName: c?.name || '' });
+                      setInvForm({
+                        ...invForm,
+                        customerId: val,
+                        customerName: c?.name || '',
+                        billingAddress: invForm.billingAddress || c?.address || ''
+                      });
                     }}
                     placeholder="Pilih pelanggan..."
                   />
                 ) : (
-                  <input type="text" placeholder="Nama Pelanggan / Perusahaan" value={invForm.customerName} onChange={(e) => setInvForm({ ...invForm, customerName: e.target.value })} className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg" />
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      placeholder="Ketik nama pelanggan / perusahaan..."
+                      value={invForm.customerName}
+                      onChange={(e) => setInvForm({ ...invForm, customerId: '', customerName: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600"
+                    />
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={saveManualCustomer}
+                        onChange={(e) => setSaveManualCustomer(e.target.checked)}
+                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+                      />
+                      <span>Simpan pelanggan ini ke Master Pelanggan</span>
+                    </label>
+                  </div>
                 )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
