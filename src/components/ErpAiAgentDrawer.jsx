@@ -285,54 +285,67 @@ export default function ErpAiAgentDrawer({
     setIsLoading(true);
 
     try {
-      const localResult = answerWithLocalErpEngine(text, erpData);
-
-      if (isGeminiActive) {
-        try {
-          const token = await getAccessToken();
-          const resp = await fetch('/api/ai-agent', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              ...(token ? { Authorization: `Bearer ${token}` } : {})
-            },
-            body: JSON.stringify({
-              mode: 'chat',
-              message: text,
-              history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text }))
-            })
-          });
-
-          if (resp.ok) {
-            const data = await resp.json();
-            if (data?.text) {
-              setMessages(prev => [
-                ...prev,
-                {
-                  id: `a-${Date.now()}`,
-                  role: 'assistant',
-                  mode: 'gemini-pro',
-                  text: data.text,
-                  actions: localResult.actions
-                }
-              ]);
-              return;
-            }
+      const token = await getAccessToken();
+      if (!token) {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `a-err-${Date.now()}`,
+            role: 'assistant',
+            mode: 'error',
+            text: 'Sesi login tidak ditemukan. Silakan login kembali untuk menggunakan AI Agent.'
           }
-        } catch (err) {
-          console.warn('Gemini AI fallback ke Smart ERP Engine:', err?.message);
-        }
+        ]);
+        return;
       }
 
-      // Mode Smart ERP Lokal (instan, 100% akurat tanpa biaya API)
+      const resp = await fetch('/api/ai-agent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          mode: 'chat',
+          message: text,
+          history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text }))
+        })
+      });
+
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.text) {
+        setMessages(prev => [
+          ...prev,
+          {
+            id: `a-err-${Date.now()}`,
+            role: 'assistant',
+            mode: 'error',
+            text: `Gagal memproses permintaan di server (${resp.status}): ${data?.error || 'Server AI tidak merespons. Periksa ALLOWED_ORIGINS dan GEMINI_API_KEY di environment server.'}`
+          }
+        ]);
+        return;
+      }
+
       setMessages(prev => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          mode: 'smart-erp',
-          text: localResult.text,
-          actions: localResult.actions
+          mode: 'gemini-pro',
+          text: data.text,
+          actions: Array.isArray(data.clarification?.options)
+            ? data.clarification.options.map((opt) => ({ label: opt, prompt: opt }))
+            : []
+        }
+      ]);
+    } catch (err) {
+      setMessages(prev => [
+        ...prev,
+        {
+          id: `a-err-${Date.now()}`,
+          role: 'assistant',
+          mode: 'error',
+          text: `Tidak dapat menghubungi server AI (/api/ai-agent): ${err?.message || 'Error jaringan'}`
         }
       ]);
     } finally {
