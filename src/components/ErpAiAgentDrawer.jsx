@@ -224,6 +224,7 @@ export default function ErpAiAgentDrawer({
   const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState('AI Agent sedang menganalisis data ERP real-time...');
   const [savingDraftId, setSavingDraftId] = useState(null);
   const [messages, setMessages] = useState([
     {
@@ -270,7 +271,7 @@ export default function ErpAiAgentDrawer({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen]);
+  }, [messages, isOpen, isLoading, loadingStatus]);
 
   const isGeminiActive = serverGeminiConfigured;
 
@@ -283,6 +284,13 @@ export default function ErpAiAgentDrawer({
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     setIsLoading(true);
+    setLoadingStatus('AI Agent sedang menganalisis data ERP real-time...');
+
+    const retryDelaysMs = [3000, 5000, 8000, 12000, 15000];
+    const isBusyResponse = (status, data) =>
+      status === 503 ||
+      data?.code === 'AI_BUSY' ||
+      /high demand|overloaded|server ai sedang ramai/i.test(String(data?.error || ''));
 
     try {
       const token = await getAccessToken();
@@ -299,28 +307,48 @@ export default function ErpAiAgentDrawer({
         return;
       }
 
-      const resp = await fetch('/api/ai-agent', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          mode: 'chat',
-          message: text,
-          history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text }))
-        })
-      });
+      let resp = null;
+      let data = {};
 
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data?.text) {
+      for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+        resp = await fetch('/api/ai-agent', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({
+            mode: 'chat',
+            message: text,
+            history: nextHistory.slice(-6).map(m => ({ role: m.role, text: m.text }))
+          })
+        });
+
+        data = await resp.json().catch(() => ({}));
+        if (resp.ok && data?.text) {
+          break;
+        }
+
+        if (isBusyResponse(resp.status, data) && attempt < retryDelaysMs.length) {
+          setLoadingStatus(`Mohon menunggu, server AI sedang ramai... (mencoba otomatis ${attempt + 1}/${retryDelaysMs.length})`);
+          await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+          continue;
+        }
+
+        break;
+      }
+
+      if (!resp?.ok || !data?.text) {
+        const busyFinal = isBusyResponse(resp?.status, data);
         setMessages(prev => [
           ...prev,
           {
             id: `a-err-${Date.now()}`,
             role: 'assistant',
             mode: 'error',
-            text: `Gagal memproses permintaan di server (${resp.status}): ${data?.error || 'Server AI tidak merespons. Periksa ALLOWED_ORIGINS dan GEMINI_API_KEY di environment server.'}`
+            text: busyFinal
+              ? 'Mohon menunggu sebentar, server AI masih sangat ramai setelah beberapa percobaan otomatis. Silakan kirim ulang beberapa saat lagi.'
+              : `Gagal memproses permintaan di server (${resp?.status}): ${data?.error || 'Server AI tidak merespons. Periksa ALLOWED_ORIGINS dan GEMINI_API_KEY di environment server.'}`
           }
         ]);
         return;
@@ -350,6 +378,7 @@ export default function ErpAiAgentDrawer({
       ]);
     } finally {
       setIsLoading(false);
+      setLoadingStatus('AI Agent sedang menganalisis data ERP real-time...');
     }
   };
 
@@ -720,8 +749,8 @@ export default function ErpAiAgentDrawer({
 
                 {isLoading && (
                   <div className="flex items-center gap-2 text-xs text-slate-500 px-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                    <span>AI Agent sedang menganalisis data ERP real-time...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600 shrink-0" />
+                    <span>{loadingStatus}</span>
                   </div>
                 )}
                 <div ref={endRef} />
