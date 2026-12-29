@@ -1199,7 +1199,12 @@ export default function PurchaseModule({
       approvedBy,
       ...(effectiveStatus === 'Ditolak' ? { paidAmount: 0, remainingPayable: totalPayable } : {})
     };
-    await savePurchaseRequest(updated);
+    try {
+      await savePurchaseRequest(updated);
+    } catch (err) {
+      showToast?.(err?.message || `Gagal mengubah status pengajuan ${pr.requestNumber}.`, 'error');
+      return;
+    }
 
     // Ketentuan: Diakui sebagai hutang dan masuk ke pembukuan/jurnal ke akun masing-masing ketika statusnya sudah Disetujui
     const wasApprovedOrPaid = ['Disetujui', 'Disetujui - Belum Dibayar', 'Sebagian Dibayar', 'Dibayar Sebagian', 'Lunas'].includes(pr.status);
@@ -1813,8 +1818,27 @@ export default function PurchaseModule({
                       <td className="py-3.5 px-4 text-left align-middle whitespace-nowrap">
                         <div className="flex items-center justify-start gap-1.5 flex-nowrap whitespace-nowrap py-1">
 
-                            {/* 1. SETUJU, EDIT (kiri Tolak), TOLAK */}
-                            {pr.status === 'Menunggu Persetujuan' && hasPermission('approve_purchase') ? (
+                            {/* 1. DRAFT -> Ajukan Persetujuan, MENUNGGU PERSETUJUAN -> Setujui / Edit / Tolak */}
+                            {pr.status === 'Draft' ? (
+                              <div className="flex items-center gap-1 flex-shrink-0">
+                                {hasPermission('create_purchase') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateStatus(pr, 'Menunggu Persetujuan')}
+                                    className="px-2.5 py-1.5 text-[11px] font-bold text-white bg-amber-600 hover:bg-amber-700 rounded-lg transition flex-shrink-0"
+                                    title="Kirim Draft ini untuk menunggu persetujuan"
+                                  >Ajukan Persetujuan</button>
+                                )}
+                                <button
+                                  onClick={() => handleOpenEdit(pr)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-300 hover:border-emerald-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition shadow-xs flex-shrink-0"
+                                  title="Edit Pengajuan"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  Edit
+                                </button>
+                              </div>
+                            ) : pr.status === 'Menunggu Persetujuan' && hasPermission('approve_purchase') ? (
                               <div className="flex items-center gap-1 flex-shrink-0">
                                 <button
                                   onClick={() => handleUpdateStatus(pr, 'Disetujui')}
