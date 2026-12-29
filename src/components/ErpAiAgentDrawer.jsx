@@ -52,32 +52,110 @@ const QUICK_PROMPTS = [
   'Posisi Pajak PPN & PPh'
 ];
 
+function renderInline(line, keyPrefix = '') {
+  const parts = String(line || '').split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, pIdx) => {
+    const key = `${keyPrefix}-${pIdx}`;
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return (
+        <strong key={key} className="font-semibold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code key={key} className="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[10.5px] whitespace-nowrap">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('_') && part.endsWith('_') && part.length > 2) {
+      return (
+        <em key={key} className="text-slate-500 text-[11px]">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+    return <span key={key}>{part}</span>;
+  });
+}
+
 function renderFormattedText(text) {
   const lines = String(text || '').split('\n');
-  return lines.map((line, idx) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g);
-    return (
-      <div key={idx} className={line.trim() === '' ? 'h-2' : 'leading-relaxed'}>
-        {parts.map((part, pIdx) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            return (
-              <strong key={pIdx} className="font-bold text-slate-900">
-                {part.slice(2, -2)}
-              </strong>
-            );
-          }
-          if (part.startsWith('_') && part.endsWith('_') && part.length > 2) {
-            return (
-              <em key={pIdx} className="text-slate-500 text-[11px]">
-                {part.slice(1, -1)}
-              </em>
-            );
-          }
-          return <span key={pIdx}>{part}</span>;
-        })}
-      </div>
-    );
-  });
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Tabel Markdown (| a | b |)
+    if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
+      const parseRow = (row) => row.trim().slice(1, -1).split('|').map((c) => c.trim());
+      const headers = parseRow(lines[i]);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
+        rows.push(parseRow(lines[i]));
+        i += 1;
+      }
+      blocks.push(
+        <div key={`tbl-${i}`} className="my-2 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-[11px] border-collapse">
+            <thead className="bg-slate-50 border-b border-slate-200">
+              <tr>
+                {headers.map((h, hIdx) => (
+                  <th key={hIdx} className="px-2 py-1.5 text-left font-semibold text-slate-700 whitespace-nowrap">
+                    {renderInline(h, `th-${i}-${hIdx}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((r, rIdx) => (
+                <tr key={rIdx} className="hover:bg-slate-50/70">
+                  {r.map((cell, cIdx) => (
+                    <td key={cIdx} className="px-2 py-1.5 text-slate-700 whitespace-nowrap tabular-nums">
+                      {renderInline(cell, `td-${i}-${rIdx}-${cIdx}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    if (trimmed === '') {
+      blocks.push(<div key={`sp-${i}`} className="h-1.5" />);
+    } else if (/^#{1,3}\s+/.test(trimmed)) {
+      blocks.push(
+        <div key={`hd-${i}`} className="pt-1 pb-0.5 text-[12px] font-bold text-slate-900">
+          {renderInline(trimmed.replace(/^#{1,3}\s+/, ''), `hd-${i}`)}
+        </div>
+      );
+    } else if (/^(\*|-|•)\s+/.test(trimmed)) {
+      const content = trimmed.replace(/^(\*|-|•)\s+/, '');
+      blocks.push(
+        <div key={`li-${i}`} className="flex items-start gap-1.5 pl-1 leading-relaxed">
+          <span className="text-slate-400 mt-[1px] shrink-0">•</span>
+          <span className="min-w-0 flex-1">{renderInline(content, `li-${i}`)}</span>
+        </div>
+      );
+    } else {
+      blocks.push(
+        <div key={`p-${i}`} className="leading-relaxed">
+          {renderInline(line, `p-${i}`)}
+        </div>
+      );
+    }
+    i += 1;
+  }
+
+  return blocks;
 }
 
 export default function ErpAiAgentDrawer({
