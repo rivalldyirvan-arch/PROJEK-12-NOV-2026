@@ -292,7 +292,7 @@ FROM public.vendors;
 CREATE OR REPLACE VIEW public.v_employees_masked
 WITH (security_invoker = true) AS
 SELECT
-  id, employee_code, full_name, department, position, employment_status, join_date, end_date,
+  id, employee_code, full_name, department, position, employment_status, join_date,
   CASE WHEN public.has_permission('view_pii') THEN nik ELSE '••••••' || right(COALESCE(nik, ''), 4) END AS nik,
   CASE WHEN public.has_permission('view_pii') THEN npwp ELSE '•••-MASKED-•••' END AS npwp,
   CASE WHEN public.has_permission('view_pii') THEN bank_account ELSE '••••••' || right(COALESCE(bank_account, ''), 4) END AS bank_account
