@@ -26,6 +26,8 @@ export default function SearchableSelect({
   emptyMessage = 'Data tidak ditemukan',
   actionOption = null, // { label: '+ Tambah Vendor', onSelect: () => {} }
   actionPosition = 'top', // 'top' | 'bottom'
+  onCreateNew = null, // (query) => void — muncul sebagai "+ <query> (Baru)" saat tidak ada hasil
+  createNewSuffix = '(Baru)',
   renderOption = null,
   renderSelected = null,
   size = 'sm'
@@ -358,13 +360,27 @@ export default function SearchableSelect({
             className="flex-1 min-h-0 overflow-y-auto p-1 divide-y divide-slate-50"
           >
             {filteredOptions.length === 0 ? (
-              <div className="py-6 px-3 text-center text-slate-400">
+              <div className="py-5 px-3 text-center text-slate-400">
                 <AlertCircle className="w-4 h-4 mx-auto mb-1 text-slate-300" />
-                <span className="text-xs font-semibold">{emptyMessage}</span>
-                {query && (
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    Tidak cocok dengan "{query}"
-                  </p>
+                <span className="text-xs font-semibold block">{emptyMessage}</span>
+                {query.trim() && onCreateNew ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = query.trim();
+                      setIsOpen(false);
+                      onCreateNew(val);
+                    }}
+                    className="mt-2.5 w-full px-2.5 py-2 rounded-lg text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 transition cursor-pointer"
+                  >
+                    + {query.trim()} {createNewSuffix}
+                  </button>
+                ) : (
+                  query && (
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Tidak cocok dengan "{query}"
+                    </p>
+                  )
                 )}
               </div>
             ) : (
@@ -423,19 +439,16 @@ export default function SearchableSelect({
 
           {/* Action Option Bottom (always visible at bottom of dropdown) */}
           {actionOption && actionPosition === 'bottom' && (
-            <div className="p-1.5 border-t border-slate-200 bg-emerald-50/80 flex-shrink-0">
-              <div className="px-2 pb-1 text-[10px] text-slate-500 font-medium">
-                Tidak menemukan data yang dicari?
-              </div>
+            <div className="p-1.5 border-t border-slate-200 bg-slate-50/90 flex-shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setIsOpen(false);
-                  actionOption.onSelect && actionOption.onSelect();
+                  actionOption.onSelect && actionOption.onSelect(query.trim());
                 }}
-                className="w-full text-left px-2.5 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-100/90 rounded-lg transition flex items-center gap-1.5 cursor-pointer"
+                className="w-full text-center px-2.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 rounded-lg transition cursor-pointer"
               >
-                <span>{actionOption.label}</span>
+                {actionOption.label}
               </button>
             </div>
           )}
