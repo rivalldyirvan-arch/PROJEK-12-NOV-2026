@@ -49,10 +49,18 @@ function getAllowedOrigins() {
   const list = raw
     ? raw.split(',').map((s) => s.trim()).filter(Boolean)
     : [];
+  // Izinkan otomatis URL deployment Vercel milik proyek ini sendiri (Preview & branch URL)
+  // tanpa memakan kuota/penyimpanan dan tanpa membuka CORS ke domain luar ('*').
+  for (const host of [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL]) {
+    const clean = String(host || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (clean) {
+      list.push(`https://${clean}`);
+    }
+  }
   if (process.env.NODE_ENV !== 'production') {
     list.push('http://localhost:5173', 'http://127.0.0.1:5173');
   }
-  return list;
+  return Array.from(new Set(list));
 }
 
 async function verifySupabaseJwt(authHeader) {
