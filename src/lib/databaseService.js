@@ -3643,6 +3643,66 @@ export async function saveSalesInvoice(inv, options = {}) {
     createdBy: inv.createdBy || currentUser?.fullName || 'Staff Keuangan'
   };
 
+  const supabase = getSupabase();
+  const shouldPostViaRpc = Boolean(postNow && !syncPostedJournal && newInv.status !== 'Draft');
+  const upsertSalesInvoiceRow = async (rowInv, statusOverride) => {
+    const basePayload = {
+      id: rowInv.id,
+      invoice_number: rowInv.invoiceNumber,
+      invoice_date: rowInv.invoiceDate,
+      due_date: rowInv.dueDate || null,
+      customer_id: rowInv.customerId || null,
+      customer_name: rowInv.customerName,
+      title: rowInv.title,
+      department: rowInv.department,
+      subtotal: rowInv.subtotal,
+      discount: rowInv.discount,
+      dpp: rowInv.dpp,
+      ppn_rate: Number(rowInv.ppnRate || 0),
+      ppn_amount: rowInv.ppnAmount,
+      total_amount: rowInv.totalAmount,
+      paid_amount: rowInv.paidAmount,
+      remaining_amount: rowInv.remainingAmount,
+      status: statusOverride,
+      ar_account_code: rowInv.arAccountCode || '1-1003',
+      sales_account_code: rowInv.salesAccountCode || '4-1001',
+      items: rowInv.items || [],
+      payment_history: rowInv.paymentHistory || [],
+      journal_entry_id: rowInv.journalEntryId || null,
+      journal_entry_number: rowInv.journalEntryNumber || null,
+      created_by: rowInv.createdBy,
+      updated_at: new Date().toISOString()
+    };
+    const extendedPayload = {
+      ...basePayload,
+      tour_code: rowInv.tourCode || null,
+      booking_id: rowInv.bookingId || null,
+      sales_order_id: rowInv.salesOrderId || null,
+      defer_revenue: Boolean(rowInv.deferRevenue),
+      deferred_revenue_amount: Number(rowInv.deferredRevenueAmount || 0),
+      advance_allocated: Number(rowInv.advanceAllocated || 0),
+      payment_term_type: rowInv.paymentTermType || null
+    };
+    const { error } = await supabase.from('sales_invoices').upsert(extendedPayload);
+    if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
+      const { error: baseErr } = await supabase.from('sales_invoices').upsert(basePayload);
+      if (baseErr) handleFinancialWriteError('sales_invoices (upsert base)', baseErr);
+    } else if (error) {
+      handleFinancialWriteError('sales_invoices (upsert)', error);
+    }
+  };
+
+  // LANGKAH 1 (Anti-Jurnal-Yatim): Simpan sales_invoices sebagai Draft TERLEBIH DAHULU
+  // sebelum membuat jurnal. Jika upsert ditolak (RLS/constraint/jaringan), jurnal TIDAK akan terbentuk.
+  if (supabase && shouldPostViaRpc) {
+    try {
+      await upsertSalesInvoiceRow(newInv, 'Draft');
+    } catch (err) {
+      handleFinancialWriteError('sales_invoices (pre-save draft)', err);
+    }
+  }
+
+  let createdJournal = null;
   if ((postNow && !newInv.journalEntryId) || syncPostedJournal) {
     const taxSettings = await fetchTaxSettings(coaList);
     const withheldPphType = newInv.withheldPphType || 'Non-PPh';
@@ -3771,6 +3831,9 @@ export async function saveSalesInvoice(inv, options = {}) {
       lines
     }, { currentUser, validate: true, syncExisting: syncPostedJournal });
 
+    if (!syncPostedJournal) {
+      createdJournal = journal;
+    }
     newInv.journalEntryId = journal.id;
     newInv.journalEntryNumber = journal.entryNumber;
     newInv.taxConfigSnapshot = resolvedSalesTax.snapshot;
@@ -3796,55 +3859,10 @@ export async function saveSalesInvoice(inv, options = {}) {
     }
   }
 
-  const supabase = getSupabase();
   if (supabase) {
     try {
-      const shouldPostViaRpc = Boolean(postNow && !syncPostedJournal && newInv.status !== 'Draft');
       const upsertStatus = shouldPostViaRpc ? 'Draft' : newInv.status;
-      const basePayload = {
-        id: newInv.id,
-        invoice_number: newInv.invoiceNumber,
-        invoice_date: newInv.invoiceDate,
-        due_date: newInv.dueDate || null,
-        customer_id: newInv.customerId || null,
-        customer_name: newInv.customerName,
-        title: newInv.title,
-        department: newInv.department,
-        subtotal: newInv.subtotal,
-        discount: newInv.discount,
-        dpp: newInv.dpp,
-        ppn_rate: Number(newInv.ppnRate || 0),
-        ppn_amount: newInv.ppnAmount,
-        total_amount: newInv.totalAmount,
-        paid_amount: newInv.paidAmount,
-        remaining_amount: newInv.remainingAmount,
-        status: upsertStatus,
-        ar_account_code: newInv.arAccountCode || '1-1003',
-        sales_account_code: newInv.salesAccountCode || '4-1001',
-        items: newInv.items || [],
-        payment_history: newInv.paymentHistory || [],
-        journal_entry_id: newInv.journalEntryId || null,
-        journal_entry_number: newInv.journalEntryNumber || null,
-        created_by: newInv.createdBy,
-        updated_at: new Date().toISOString()
-      };
-      const extendedPayload = {
-        ...basePayload,
-        tour_code: newInv.tourCode || null,
-        booking_id: newInv.bookingId || null,
-        sales_order_id: newInv.salesOrderId || null,
-        defer_revenue: Boolean(newInv.deferRevenue),
-        deferred_revenue_amount: Number(newInv.deferredRevenueAmount || 0),
-        advance_allocated: Number(newInv.advanceAllocated || 0),
-        payment_term_type: newInv.paymentTermType || null
-      };
-      const { error } = await supabase.from('sales_invoices').upsert(extendedPayload);
-      if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
-        const { error: baseErr } = await supabase.from('sales_invoices').upsert(basePayload);
-        if (baseErr) handleFinancialWriteError('sales_invoices (upsert base)', baseErr);
-      } else if (error) {
-        handleFinancialWriteError('sales_invoices (upsert)', error);
-      }
+      await upsertSalesInvoiceRow(newInv, upsertStatus);
       if (shouldPostViaRpc) {
         const { error: rpcErr } = await supabase.rpc('change_sales_invoice_status', {
           p_invoice_id: newInv.id,
@@ -3854,6 +3872,17 @@ export async function saveSalesInvoice(inv, options = {}) {
         if (rpcErr) handleFinancialWriteError('change_sales_invoice_status', rpcErr);
       }
     } catch (err) {
+      if (createdJournal) {
+        try {
+          await reverseJournalEntry(
+            createdJournal,
+            currentUser,
+            `Auto-rollback: gagal memposting faktur ${newInv.invoiceNumber}`
+          );
+        } catch (rbErr) {
+          console.error('Auto-rollback jurnal gagal:', rbErr);
+        }
+      }
       handleFinancialWriteError('sales_invoices (upsert)', err);
     }
   }
