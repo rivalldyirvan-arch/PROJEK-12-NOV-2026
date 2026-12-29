@@ -103,8 +103,33 @@ export default function SalesModule({
   const [dateTo, setDateTo] = useState('');
 
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
-  const [invForm, setInvForm] = useState({
-    invoiceNumber: `INV-${today.slice(0, 7).replace('-', '')}-${String(salesInvoices.length + 1).padStart(3, '0')}`,
+  const getNextInvoiceNumber = useCallback((dateStr = today) => {
+    const ym = String(dateStr || today).slice(0, 7).replace('-', '');
+    const prefix = `INV-${ym}-`;
+    let maxSeq = 0;
+    const scanRef = (val) => {
+      const s = String(val || '').trim();
+      if (!s.toUpperCase().startsWith(prefix)) return;
+      const tail = s.slice(prefix.length);
+      if (/^\d+$/.test(tail)) {
+        const n = parseInt(tail, 10);
+        if (n > maxSeq) maxSeq = n;
+      }
+    };
+    salesInvoices.forEach((inv) => scanRef(inv.invoiceNumber));
+    try {
+      const cachedJournals = JSON.parse(localStorage.getItem('erp_journal_entries') || '[]');
+      if (Array.isArray(cachedJournals)) {
+        cachedJournals.forEach((j) => scanRef(j.referenceNo || j.reference_no));
+      }
+    } catch {
+      // Abaikan jika localStorage tidak tersedia
+    }
+    return `${prefix}${String(maxSeq + 1).padStart(3, '0')}`;
+  }, [salesInvoices, today]);
+
+  const [invForm, setInvForm] = useState(() => ({
+    invoiceNumber: getNextInvoiceNumber(today),
     invoiceDate: today,
     dueDate: today,
     customerId: '',
@@ -120,7 +145,7 @@ export default function SalesModule({
     bookingId: '',
     bankAccountId: '',
     items: []
-  });
+  }));
 
   const [custForm, setCustForm] = useState({
     code: `CUST-${String(customers.length + 1).padStart(3, '0')}`,
@@ -248,7 +273,7 @@ export default function SalesModule({
     setEditingInvoice(null);
     const tpl = loadInvoiceTemplateSettings();
     setInvForm({
-      invoiceNumber: `INV-${today.slice(0, 7).replace('-', '')}-${String(salesInvoices.length + 1).padStart(3, '0')}`,
+      invoiceNumber: getNextInvoiceNumber(today),
       invoiceDate: today,
       dueDate: today,
       customerId: '',

@@ -3799,6 +3799,8 @@ export async function saveSalesInvoice(inv, options = {}) {
   const supabase = getSupabase();
   if (supabase) {
     try {
+      const shouldPostViaRpc = Boolean(postNow && !syncPostedJournal && newInv.status !== 'Draft');
+      const upsertStatus = shouldPostViaRpc ? 'Draft' : newInv.status;
       const basePayload = {
         id: newInv.id,
         invoice_number: newInv.invoiceNumber,
@@ -3816,7 +3818,7 @@ export async function saveSalesInvoice(inv, options = {}) {
         total_amount: newInv.totalAmount,
         paid_amount: newInv.paidAmount,
         remaining_amount: newInv.remainingAmount,
-        status: newInv.status,
+        status: upsertStatus,
         ar_account_code: newInv.arAccountCode || '1-1003',
         sales_account_code: newInv.salesAccountCode || '4-1001',
         items: newInv.items || [],
@@ -3842,6 +3844,14 @@ export async function saveSalesInvoice(inv, options = {}) {
         if (baseErr) handleFinancialWriteError('sales_invoices (upsert base)', baseErr);
       } else if (error) {
         handleFinancialWriteError('sales_invoices (upsert)', error);
+      }
+      if (shouldPostViaRpc) {
+        const { error: rpcErr } = await supabase.rpc('change_sales_invoice_status', {
+          p_invoice_id: newInv.id,
+          p_new_status: newInv.status,
+          p_reason: 'Posting faktur penjualan'
+        });
+        if (rpcErr) handleFinancialWriteError('change_sales_invoice_status', rpcErr);
       }
     } catch (err) {
       handleFinancialWriteError('sales_invoices (upsert)', err);
