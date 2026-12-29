@@ -116,6 +116,12 @@ export const TOOL_REGISTRY = {
     requiredAnyPermissions: ['view_audit', 'view_finance'],
     description:
       'Audit baca-saja (tidak mengubah data): (1) invoice ganda (nomor sama = error; customer+nominal+tanggal sama = diduga ganda), (2) jurnal Posted tidak seimbang, (3) harga jual di bawah HPP tertaut (harga katalog hanya peringatan), (4) tanggal tidak logis (due_date < invoice_date; tanggal keberangkatan jauh di depan adalah normal).'
+  },
+  draft_purchase_request: {
+    name: 'draft_purchase_request',
+    requiredAnyPermissions: ['create_pr'],
+    description:
+      'Membuat DRAF Pengajuan Pembelian (PR) sementara yang menunggu konfirmasi eksplisit pengguna (tidak langsung menyimpan ke purchase_requests dan tidak auto-approve). Wajib menanyakan user jika vendor, judul, atau nominal belum jelas.'
   }
 };
 
@@ -168,6 +174,25 @@ export const GEMINI_TOOL_DECLARATIONS = [
             startDate: { type: 'STRING', description: 'Tanggal awal audit opsional YYYY-MM-DD' },
             endDate: { type: 'STRING', description: 'Tanggal akhir audit opsional YYYY-MM-DD' }
           }
+        }
+      },
+      {
+        name: 'draft_purchase_request',
+        description: TOOL_REGISTRY.draft_purchase_request.description,
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            vendorName: { type: 'STRING', description: 'Nama vendor/supplier (wajib)' },
+            title: { type: 'STRING', description: 'Judul singkat kebutuhan pembelian (wajib)' },
+            subtotal: { type: 'NUMBER', description: 'Nominal DPP/subtotal Rupiah sebelum PPN (wajib, > 0)' },
+            discount: { type: 'NUMBER', description: 'Diskon Rupiah opsional (default 0)' },
+            ppnRate: { type: 'NUMBER', description: 'Tarif PPN % opsional (0 atau 11, default 0)' },
+            department: { type: 'STRING', description: 'Departemen pemohon opsional' },
+            requestDate: { type: 'STRING', description: 'Tanggal pengajuan YYYY-MM-DD opsional (default hari ini WIB)' },
+            dueDate: { type: 'STRING', description: 'Tanggal jatuh tempo YYYY-MM-DD opsional' },
+            description: { type: 'STRING', description: 'Catatan atau rincian tambahan opsional' }
+          },
+          required: ['vendorName', 'title', 'subtotal']
         }
       }
     ]
@@ -651,6 +676,76 @@ export async function executeAiAgentTool({
       },
       errors: errors.slice(0, 50),
       warnings: warnings.slice(0, 50)
+    };
+  } else if (toolName === 'draft_purchase_request') {
+    const vendorName = sanitizeUntrustedText(args.vendorName || '', 150);
+    const title = sanitizeUntrustedText(args.title || '', 180);
+    const subtotal = Number(args.subtotal || 0);
+    const discount = Math.max(0, Number(args.discount || 0));
+    const ppnRate = Math.min(100, Math.max(0, Number(args.ppnRate || 0)));
+    const requestDate = isValidIsoDate(args.requestDate) && args.requestDate ? args.requestDate : getJakartaToday(now);
+    const dueDate = isValidIsoDate(args.dueDate) && args.dueDate ? args.dueDate : null;
+    const department = sanitizeUntrustedText(args.department || 'Operasional', 100) || 'Operasional';
+    const description = sanitizeUntrustedText(args.description || '', 400);
+
+    if (!vendorName || !title || !Number.isFinite(subtotal) || subtotal <= 0) {
+      return {
+        status: 'needs_clarification',
+        question: 'Untuk menyiapkan Draft PR, mohon lengkapi: **nama vendor**, **judul kebutuhan pembelian**, dan **nominal subtotal (Rp)**.',
+        missing: [
+          ...(!vendorName ? ['vendorName'] : []),
+          ...(!title ? ['title'] : []),
+          ...(!Number.isFinite(subtotal) || subtotal <= 0 ? ['subtotal'] : [])
+        ]
+      };
+    }
+
+    const dpp = Math.max(0, subtotal - discount);
+    const ppnAmount = Math.round(dpp * (ppnRate / 100));
+    const totalPayable = dpp + ppnAmount;
+    const draftPayload = {
+      vendorName,
+      title,
+      department,
+      requestDate,
+      dueDate,
+      description,
+      subtotal,
+      discount,
+      dpp,
+      ppnRate,
+      ppnAmount,
+      totalPayable,
+      items: [
+        {
+          description: title,
+          qty: 1,
+          unitPrice: subtotal,
+          discount,
+          ppnRate,
+          amount: dpp
+        }
+      ]
+    };
+    const summary = `Draft PR: ${title} — ${vendorName} (Total Rp ${Math.round(totalPayable).toLocaleString('id-ID')})`;
+
+    const { data: createdDraft, error: draftErr } = await supabase.rpc('create_ai_agent_draft', {
+      p_action_type: 'draft_purchase_request',
+      p_payload: draftPayload,
+      p_summary: summary,
+      p_ttl_minutes: 15
+    });
+    if (draftErr) {
+      const err = new Error(`Gagal membuat draf PR: ${draftErr.message}`);
+      err.statusCode = /forbidden/i.test(draftErr.message) ? 403 : 400;
+      throw err;
+    }
+
+    rowCount = 1;
+    result = {
+      status: 'draft_pending_confirmation',
+      message: 'Draf PR telah disiapkan dan menunggu Anda menekan tombol Konfirmasi (berlaku 15 menit). Belum ada perubahan pada data PR maupun jurnal.',
+      draft: createdDraft
     };
   }
 

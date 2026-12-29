@@ -178,7 +178,11 @@ describe('AI Agent Tahap 1 — Tool Baca, RBAC app_roles, Masking PII, Audit Fai
   });
 
   it('7. Function calling deklarasi terbatas & MAX_TOOL_CALLS_PER_REQUEST aktif', async () => {
-    assert.equal(GEMINI_TOOL_DECLARATIONS[0].functionDeclarations.length, 4);
+    assert.equal(GEMINI_TOOL_DECLARATIONS[0].functionDeclarations.length, 5);
+    assert.deepEqual(
+      GEMINI_TOOL_DECLARATIONS[0].functionDeclarations.map((d) => d.name),
+      ['read_sales_summary', 'read_purchase_summary', 'read_receivables_aging', 'audit_data', 'draft_purchase_request']
+    );
     assert.equal(MAX_TOOL_CALLS_PER_REQUEST, 4);
     const sb = createMockSupabase({ permissions: ['view_finance'] });
     await assert.rejects(

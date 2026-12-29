@@ -441,7 +441,10 @@ export default function ErpAiAgentDrawer({
           text: data.text,
           actions: Array.isArray(data.clarification?.options)
             ? data.clarification.options.map((opt) => ({ label: opt, prompt: opt }))
-            : []
+            : [],
+          pendingDraft: data.pendingDraft || null,
+          draftStatus: data.pendingDraft ? 'pending' : null,
+          draftResult: null
         }
       ]);
     } catch (err) {
@@ -561,6 +564,44 @@ export default function ErpAiAgentDrawer({
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleDraftDecision = async (msgId, draftId, decision) => {
+    setSavingDraftId(msgId);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        showToast?.('Sesi login tidak ditemukan. Silakan login kembali.', 'error');
+        return;
+      }
+      const resp = await fetch('/api/ai-agent-confirm', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ draftId, decision })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data?.ok) {
+        showToast?.(data?.error || 'Gagal memproses draf AI Agent.', 'error');
+        return;
+      }
+      const nextStatus = decision === 'confirm' ? 'confirmed' : 'cancelled';
+      setMessages(prev =>
+        prev.map(m => (m.id === msgId ? { ...m, draftStatus: nextStatus, draftResult: data.result || null } : m))
+      );
+      if (decision === 'confirm') {
+        showToast?.(`Draft PR ${data.result?.requestNumber || ''} berhasil dibuat (belum disetujui).`, 'success');
+        await onRefresh?.();
+      } else {
+        showToast?.('Draf PR dibatalkan.', 'success');
+      }
+    } catch (err) {
+      showToast?.(err?.message || 'Error jaringan saat memproses draf.', 'error');
+    } finally {
+      setSavingDraftId(null);
+    }
   };
 
   const handleSaveOcrDraftPr = async (msgId, prDraft) => {
@@ -765,6 +806,62 @@ export default function ErpAiAgentDrawer({
                         <div className="leading-relaxed">{msg.text}</div>
                       ) : (
                         <div className="space-y-0.5">{renderFormattedText(msg.text)}</div>
+                      )}
+
+                      {/* Tahap 2: Pending Draft Action Card (Konfirmasi / Batal via endpoint terpisah) */}
+                      {msg.pendingDraft && (
+                        <div className="mt-3 pt-2.5 border-t border-slate-200 space-y-2">
+                          <div className="text-[11px] text-slate-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                            <div className="font-semibold text-amber-900">{msg.pendingDraft.summary}</div>
+                            {msg.draftStatus === 'pending' && msg.pendingDraft.expiresAt && (
+                              <div className="text-[10px] text-amber-700 mt-0.5">
+                                Berlaku sampai {new Date(msg.pendingDraft.expiresAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB • Hanya pembuat draf yang dapat mengonfirmasi.
+                              </div>
+                            )}
+                          </div>
+                          {msg.draftStatus === 'confirmed' ? (
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 text-emerald-700 font-semibold text-[11px]">
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                <span>Draft PR dibuat: {msg.draftResult?.requestNumber || '-'} (Status: Draft)</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onNavigateTab?.('purchases');
+                                  setIsOpen(false);
+                                }}
+                                className="text-[11px] font-semibold text-indigo-700 hover:underline whitespace-nowrap"
+                              >
+                                Buka PR →
+                              </button>
+                            </div>
+                          ) : msg.draftStatus === 'cancelled' ? (
+                            <div className="text-[11px] font-medium text-slate-500">
+                              Draf ini sudah dibatalkan. Tidak ada data yang berubah.
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={savingDraftId === msg.id}
+                                onClick={() => handleDraftDecision(msg.id, msg.pendingDraft.id, 'confirm')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-[11px]"
+                              >
+                                <FilePlus2 className="w-3.5 h-3.5" />
+                                <span>{savingDraftId === msg.id ? 'Memproses...' : 'Konfirmasi Buat Draft PR'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingDraftId === msg.id}
+                                onClick={() => handleDraftDecision(msg.id, msg.pendingDraft.id, 'cancel')}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 font-semibold text-[11px]"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       )}
 
                       {/* OCR Draft PR Action Card */}
